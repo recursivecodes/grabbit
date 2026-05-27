@@ -19,6 +19,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     var libraryEntries:      [LibraryEntry]     = []
     var currentLibraryIndex: Int                = -1
     var thumbCells:          [LibraryThumbCell] = []
+    var selectedIndices:     Set<Int>           = []
     var thumbStack:                 NSStackView!
     var thumbScroll:                NSScrollView!
     var thumbStripHeightConstraint: NSLayoutConstraint!
@@ -723,16 +724,17 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         win.addTitlebarAccessoryViewController(acc)
 
         // ── Empty-state placeholder ──────────────────────────────────────────────
+        // Added to the canvas (not zoomDoc) so it isn't scaled by scroll magnification.
         let ph = NSTextField(labelWithString: "Use File › New from Clipboard to open an image")
         ph.font = NSFont.systemFont(ofSize: 16, weight: .regular)
         ph.textColor = NSColor.tertiaryLabelColor
         ph.alignment = .center
         ph.translatesAutoresizingMaskIntoConstraints = false
         ph.isHidden = true
-        zoomDoc.addSubview(ph)
+        cv.addSubview(ph, positioned: .above, relativeTo: zs)
         NSLayoutConstraint.activate([
-            ph.centerXAnchor.constraint(equalTo: zoomDoc.centerXAnchor),
-            ph.centerYAnchor.constraint(equalTo: zoomDoc.centerYAnchor),
+            ph.centerXAnchor.constraint(equalTo: zs.centerXAnchor),
+            ph.centerYAnchor.constraint(equalTo: zs.centerYAnchor),
         ])
         placeholderLabel = ph
 
@@ -1680,6 +1682,30 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         captureView.image = nil
         annotationOverlay.isHidden = true
         cropOverlay.isHidden = true
+        placeholderLabel.font = NSFont.systemFont(ofSize: 16, weight: .regular)
+        placeholderLabel.stringValue = "Use File › New from Clipboard to open an image"
+        placeholderLabel.isHidden = false
+        arrowToolButton.isEnabled     = false
+        textToolButton.isEnabled      = false
+        shapeToolButton.isEnabled     = false
+        blurToolButton.isEnabled      = false
+        highlightToolButton.isEnabled = false
+        spotlightToolButton.isEnabled = false
+        stepToolButton.isEnabled      = false
+        cropToolButton.isEnabled      = false
+        resizeToolButton.isEnabled    = false
+        ocrToolButton.isEnabled       = false
+    }
+
+    /// Shows a "multiple selected" message in the editor area when several
+    /// thumbnails are cmd-selected at once. Tools are disabled until a single
+    /// entry is active.
+    func applyMultiSelectState(count: Int) {
+        captureView.image = nil
+        annotationOverlay.isHidden = true
+        cropOverlay.isHidden = true
+        placeholderLabel.font = NSFont.systemFont(ofSize: 28, weight: .medium)
+        placeholderLabel.stringValue = "\(count) images selected"
         placeholderLabel.isHidden = false
         arrowToolButton.isEnabled     = false
         textToolButton.isEnabled      = false

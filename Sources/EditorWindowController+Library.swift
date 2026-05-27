@@ -180,6 +180,11 @@ extension EditorWindowController {
                   let idx = self.thumbCells.firstIndex(where: { $0 === cell }) else { return }
             self.switchToEntry(at: idx)
         }
+        cell.onCmdSelect = { [weak self, weak cell] in
+            guard let self, let cell,
+                  let idx = self.thumbCells.firstIndex(where: { $0 === cell }) else { return }
+            self.toggleSelection(at: idx)
+        }
         cell.onDuplicate = { [weak self, weak cell] in
             guard let self, let cell,
                   let idx = self.thumbCells.firstIndex(where: { $0 === cell }) else { return }
@@ -194,6 +199,16 @@ extension EditorWindowController {
             guard let self, let cell,
                   let idx = self.thumbCells.firstIndex(where: { $0 === cell }) else { return }
             NSWorkspace.shared.activateFileViewerSelecting([self.libraryEntries[idx].libraryURL])
+        }
+        cell.onDeleteSelected = { [weak self] in
+            self?.deleteSelectedEntries()
+        }
+        cell.multiSelectionCountIfActive = { [weak self, weak cell] in
+            guard let self, let cell,
+                  let idx = self.thumbCells.firstIndex(where: { $0 === cell }) else { return nil }
+            guard self.selectedIndices.count > 1,
+                  self.selectedIndices.contains(idx) else { return nil }
+            return self.selectedIndices.count
         }
 
         if prepend {
@@ -210,8 +225,54 @@ extension EditorWindowController {
     }
 
     func updateThumbSelection(selectedIndex: Int) {
+        selectedIndices = [selectedIndex]
+        refreshThumbSelectionHighlights()
+    }
+
+    /// Syncs each cell's `isSelected` visual to `selectedIndices`.
+    func refreshThumbSelectionHighlights() {
         for (i, cell) in thumbCells.enumerated() {
-            cell.isSelected = (i == selectedIndex)
+            cell.isSelected = selectedIndices.contains(i)
+        }
+    }
+
+    /// Cmd-click handler: toggles membership of `index` in the multi-select set.
+    /// - Single → single (different): switches to the new entry.
+    /// - Single → multi (size ≥ 2): shows the "N selected" message.
+    /// - Multi → single: switches the editor to the remaining entry.
+    /// - Empty result: no-op so the user always sees something selected.
+    func toggleSelection(at index: Int) {
+        guard index >= 0, index < libraryDocuments.count else { return }
+
+        // Seed multi-select from the current single selection if needed.
+        if selectedIndices.isEmpty, currentLibraryIndex >= 0 {
+            selectedIndices = [currentLibraryIndex]
+        }
+
+        var next = selectedIndices
+        if next.contains(index) { next.remove(index) } else { next.insert(index) }
+
+        if next.isEmpty { return }   // never let cmd-click drop to zero
+
+        selectedIndices = next
+
+        if next.count == 1, let only = next.first {
+            // Back to a single selection — restore full editor.
+            if currentLibraryIndex != only {
+                switchToEntry(at: only)
+            } else {
+                refreshThumbSelectionHighlights()
+                if grabbitDocument.hasImage {
+                    refreshBaseImage()
+                    refreshShadow()
+                    applyActiveState()
+                }
+            }
+        } else {
+            // Multiple selected — show the message and disable editing.
+            annotationOverlay.finalizeEditing()
+            applyMultiSelectState(count: next.count)
+            refreshThumbSelectionHighlights()
         }
     }
 
@@ -261,6 +322,81 @@ extension EditorWindowController {
         }
     }
 
+    /// Bulk delete: removes every entry in `selectedIndices` after a single
+    /// confirmation. Iterates highest-index-first so each removal doesn't shift
+    /// the remaining slots.
+    func deleteSelectedEntries() {
+        let indices = selectedIndices.sorted(by: >)
+        guard indices.count > 1 else {
+            if let only = indices.first { deleteEntry(at: only) }
+            return
+        }
+
+        let hasDirty = indices.contains { idx in
+            idx >= 0 && idx < libraryDocuments.count && libraryDocuments[idx].isDirty
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Delete \(indices.count) images?"
+        alert.informativeText = hasDirty
+            ? "One or more images have unsaved annotations. They will be permanently lost."
+            : "These files will be removed from the library and deleted from disk."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let urlsToRemove = indices.compactMap { idx -> URL? in
+            guard idx >= 0, idx < libraryEntries.count else { return nil }
+            return libraryEntries[idx].libraryURL
+        }
+
+        DispatchQueue.global(qos: .background).async {
+            for url in urlsToRemove {
+                try? FileManager.default.removeItem(at: url)
+                let sidecar = LibraryManager.shared.sidecarURL(for: url)
+                try? FileManager.default.removeItem(at: sidecar)
+            }
+        }
+
+        let activeWasDeleted = selectedIndices.contains(currentLibraryIndex)
+        let pivot = indices.last ?? 0   // smallest deleted index — used to pick a fallback
+
+        for idx in indices {
+            guard idx >= 0, idx < thumbCells.count else { continue }
+            let cell = thumbCells[idx]
+            thumbStack.removeArrangedSubview(cell)
+            cell.removeFromSuperview()
+            libraryDocuments.remove(at: idx)
+            libraryEntries.remove(at: idx)
+            thumbCells.remove(at: idx)
+        }
+
+        selectedIndices.removeAll()
+
+        if libraryDocuments.isEmpty {
+            currentLibraryIndex = -1
+            applyEmptyState()
+            return
+        }
+
+        if activeWasDeleted {
+            currentLibraryIndex = -1
+            switchToEntry(at: min(pivot, libraryDocuments.count - 1))
+        } else {
+            // Active entry survived — shift its index down by the number of
+            // deleted slots that preceded it.
+            let removedBefore = indices.filter { $0 < currentLibraryIndex }.count
+            currentLibraryIndex -= removedBefore
+            updateThumbSelection(selectedIndex: currentLibraryIndex)
+            if grabbitDocument.hasImage {
+                refreshBaseImage()
+                refreshShadow()
+                applyActiveState()
+            }
+        }
+    }
+
     func deleteEntry(at index: Int) {
         guard index >= 0,
               index < libraryDocuments.count,
@@ -294,8 +430,15 @@ extension EditorWindowController {
         libraryEntries.remove(at: index)
         thumbCells.remove(at: index)
 
+        // Remap multi-select indices around the removed slot.
+        selectedIndices = Set(selectedIndices.compactMap { i in
+            if i == index { return nil }
+            return i > index ? i - 1 : i
+        })
+
         if libraryDocuments.isEmpty {
             currentLibraryIndex = -1
+            selectedIndices.removeAll()
             applyEmptyState()
         } else if index == currentLibraryIndex {
             // Deleted the active entry; switch to the nearest remaining one.
@@ -303,9 +446,9 @@ extension EditorWindowController {
             switchToEntry(at: min(index, libraryDocuments.count - 1))
         } else if index < currentLibraryIndex {
             currentLibraryIndex -= 1
-            updateThumbSelection(selectedIndex: currentLibraryIndex)
+            refreshThumbSelectionHighlights()
         } else {
-            updateThumbSelection(selectedIndex: currentLibraryIndex)
+            refreshThumbSelectionHighlights()
         }
     }
 }
