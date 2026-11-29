@@ -801,6 +801,42 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    // MARK: - Flatten (undoable, in place)
+
+    var allAnnotationIDs: Set<UUID> { Set(allZOrderPairs().map(\.id)) }
+
+    /// "Flatten Selected": merges the given items, in z-order, into a single
+    /// image layer cropped to their visible pixels, placed at the topmost
+    /// merged item's z-order so the stacking relative to other items is kept.
+    /// Returns the new layer's id, or nil if nothing visible was merged.
+    @discardableResult
+    func mergeIntoLayer(ids: Set<UUID>, displayWidth: CGFloat) -> UUID? {
+        let pairs = allZOrderPairs().filter { ids.contains($0.id) }
+        guard let topZ = pairs.map(\.z).max(),
+              let (image, rect) = renderedLayer(only: ids, displayWidth: displayWidth)
+        else { return nil }
+        registerFullStateUndo("Flatten Selected")
+        removeAll(ids)
+        let layer = ImageLayer(zOrder: topZ, rect: rect, image: image)
+        imageLayers.append(layer)
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+        return layer.id
+    }
+
+    /// "Flatten" / "Flatten All": bakes the given items into the base image,
+    /// in z-order, and removes them. Remaining items stay editable on top.
+    func bakeIntoBase(ids: Set<UUID>, displayWidth: CGFloat) {
+        guard !ids.isEmpty else { return }
+        let baked = bakedBaseImage(only: ids, displayWidth: displayWidth)
+        registerFullStateUndo(ids == allAnnotationIDs ? "Flatten All" : "Flatten")
+        currentImage = baked
+        removeAll(ids)
+        updateChangeCount(.changeDone)
+        onImageChanged?()
+        onAnnotationsChanged?()
+    }
+
     /// Registers an undo that restores the complete current image + annotation
     /// state — simplest correct inverse for multi-item operations.
     private func registerFullStateUndo(_ actionName: String) {

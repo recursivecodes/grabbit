@@ -1967,6 +1967,7 @@ class AnnotationOverlay: NSView {
             let del = NSMenuItem(title: "Delete \(selected.count) Items",
                                  action: #selector(deleteSelectedItem(_:)), keyEquivalent: "")
             del.target = self; menu.addItem(del)
+            addFlattenItems(to: menu)
             return menu
         }
         // Otherwise right-clicking an item makes it the only selection.
@@ -2075,6 +2076,7 @@ class AnnotationOverlay: NSView {
                               keyEquivalent: "")
         copy.target = self; menu.addItem(copy)
         menu.addItem(NSMenuItem(title: "Paste as Layer", action: Selector(("paste:")), keyEquivalent: ""))
+        addFlattenItems(to: menu)
         return menu
     }
 
@@ -2101,6 +2103,26 @@ class AnnotationOverlay: NSView {
         let top  = NSMenuItem(title: "Bring to Front", action: #selector(bringToFront(_:)),  keyEquivalent: "")
         let bot  = NSMenuItem(title: "Send to Back",   action: #selector(sendToBack(_:)),    keyEquivalent: "")
         for item in [fwd, back, top, bot] { item.target = self; menu.addItem(item) }
+        addFlattenItems(to: menu)
+    }
+
+    /// Flatten actions. Nil-targeted so they reach EditorWindowController via the
+    /// responder chain, which also validates (enables/disables) them.
+    private func addFlattenItems(to menu: NSMenu) {
+        menu.addItem(.separator())
+        let items: [(String, String, String)] = [
+            ("Flatten Selected", "flattenSelectedToLayer:",
+             "Merge the selected items, in z-order, into one movable image layer"),
+            ("Flatten", "flattenSelected:",
+             "Bake the selected items into the screenshot"),
+            ("Flatten All", "flattenAll:",
+             "Bake every annotation and layer into the screenshot"),
+        ]
+        for (title, sel, tip) in items {
+            let item = NSMenuItem(title: title, action: Selector((sel)), keyEquivalent: "")
+            item.toolTip = tip
+            menu.addItem(item)
+        }
     }
 
     @objc private func bringForward(_ sender: Any?) {
@@ -2194,6 +2216,12 @@ class AnnotationOverlay: NSView {
     }
 
     // MARK: - Region selection / image layers (called by EditorWindowController)
+
+    /// Drops every selection (after a flatten consumed the selected items).
+    func clearSelection() {
+        clearAllSelections()
+        needsDisplay = true
+    }
 
     /// Selects the given image layer (e.g. right after it was pasted).
     func selectImageLayer(id: UUID) {

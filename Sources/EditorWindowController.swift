@@ -950,6 +950,37 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         window?.makeFirstResponder(annotationOverlay)
     }
 
+    // MARK: - Flatten
+
+    /// "Flatten Selected": merge the selected items into one image layer.
+    @objc func flattenSelectedToLayer(_ sender: Any?) {
+        annotationOverlay.finalizeEditing()
+        let ids = annotationOverlay.selectedAnnotationIDs
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        guard let layerID = grabbitDocument.mergeIntoLayer(
+                ids: ids, displayWidth: captureView.bounds.width) else { NSSound.beep(); return }
+        if annotationOverlay.activeTool != .select { activateSelectMode() }
+        annotationOverlay.selectImageLayer(id: layerID)
+    }
+
+    /// "Flatten": bake the selected items into the screenshot.
+    @objc func flattenSelected(_ sender: Any?) {
+        annotationOverlay.finalizeEditing()
+        let ids = annotationOverlay.selectedAnnotationIDs
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        annotationOverlay.clearSelection()
+        grabbitDocument.bakeIntoBase(ids: ids, displayWidth: captureView.bounds.width)
+    }
+
+    /// "Flatten All": bake every annotation and layer into the screenshot.
+    @objc func flattenAll(_ sender: Any?) {
+        annotationOverlay.finalizeEditing()
+        let ids = grabbitDocument.allAnnotationIDs
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        annotationOverlay.clearSelection()
+        grabbitDocument.bakeIntoBase(ids: ids, displayWidth: captureView.bounds.width)
+    }
+
     // MARK: - OCR tool
 
     @objc private func toggleOCRTool(_ sender: NSButton) {
@@ -1956,6 +1987,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         switch menuItem.action {
         case #selector(copy(_:)):
             return grabbitDocument.hasImage
+        case #selector(flattenSelectedToLayer(_:)), #selector(flattenSelected(_:)):
+            return grabbitDocument.hasImage && !annotationOverlay.selectedAnnotationIDs.isEmpty
+        case #selector(flattenAll(_:)):
+            return grabbitDocument.hasImage && !grabbitDocument.allAnnotationIDs.isEmpty
         case #selector(paste(_:)):
             return grabbitDocument.hasImage
                 && NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil)

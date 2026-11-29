@@ -65,6 +65,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         editMenu.addItem(withTitle: "Paste", action: Selector(("paste:")), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Copy Selection to New Layer",
                          action: Selector(("copySelectionToLayer:")), keyEquivalent: "j")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Flatten Selected",
+                         action: Selector(("flattenSelectedToLayer:")), keyEquivalent: "e")
+        editMenu.addItem(withTitle: "Flatten",
+                         action: Selector(("flattenSelected:")), keyEquivalent: "")
+        editMenu.addItem(withTitle: "Flatten All",
+                         action: Selector(("flattenAll:")), keyEquivalent: "E")
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 

@@ -165,6 +165,10 @@ class TabbedEditorSidebar: NSView {
             "⌘C  copy the area\n" +
             "⌘V  paste as a movable layer\n" +
             "⌘J  copy straight to a new layer\n\n" +
+            "Right-click for:\n" +
+            "Flatten Selected (⌘E) — merge selected into one layer\n" +
+            "Flatten — bake selected into the screenshot\n" +
+            "Flatten All (⇧⌘E) — bake everything\n\n" +
             "Drag a layer's corners to resize (⇧ to change proportions).")
         selectHelp.font = NSFont.systemFont(ofSize: 12)
         selectHelp.textColor = .secondaryLabelColor

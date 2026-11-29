@@ -30,7 +30,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Image editing**
   - Crop — drag handles to define a crop region, then press Return to apply
   - Resize — enter target dimensions in a dialog to resize the image
-- **Selection, copy & paste layers** — select an area of the screenshot and copy it, or paste it back as a movable, resizable image layer; ⇧/⌘-click to select several annotations at once
+- **Selection, copy & paste layers** — select an area of the screenshot and copy it, or paste it back as a movable, resizable image layer; ⇧/⌘-click to select several annotations and flatten them into one layer or into the screenshot
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
 - **Clicking to select** — click any annotation in no-tool mode to automatically activate the correct tool and select that annotation
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
@@ -148,6 +148,16 @@ Click any annotation while no tool is active to select it — the correct tool a
 **⇧-click** or **⌘-click** annotations to select several at once, then press **Delete** to remove them together.
 
 Crop and resize change the screenshot itself; saving writes that change back to the library image.
+
+### Flattening
+
+Right-click (or use the **Edit** menu) to merge layers:
+
+- **Flatten Selected** (⌘E) — merges the selected items, in z-order, into a single movable image layer
+- **Flatten** — bakes the selected items into the screenshot
+- **Flatten All** (⇧⌘E) — bakes every annotation and layer into the screenshot
+
+All three can be undone. Like crop and resize, Flatten and Flatten All change the screenshot itself, so saving writes the result back to the library image.
 
 ### Adjusting effects
 

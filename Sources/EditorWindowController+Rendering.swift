@@ -99,9 +99,33 @@ extension GrabbitDocument {
     /// Blur regions sample the un-annotated base (matching the live preview), and
     /// all spotlights are drawn as one combined overlay at the lowest spotlight
     /// z-order so they don't mask each other (also matching the preview).
-    func withAnnotations(_ base: NSImage, displayWidth: CGFloat) -> NSImage {
+    func withAnnotations(_ base: NSImage, displayWidth: CGFloat,
+                         only ids: Set<UUID>? = nil) -> NSImage {
+        let items = annotationDrawItems(sampling: base, displayWidth: displayWidth, only: ids)
+        guard !items.isEmpty else { return base }
+        return drawOverBase(base) { size in
+            for item in items { item.draw(size) }
+        }
+    }
+
+    typealias AnnotationDrawItem = (z: Int, draw: (CGSize) -> Void)
+
+    /// Draw closures for the annotations (all, or just `ids`), sorted by
+    /// ascending z-order. Each draws into the current NSGraphicsContext at the
+    /// given pixel size. Blur regions sample `sampling` (the un-annotated base).
+    private func annotationDrawItems(sampling base: NSImage, displayWidth: CGFloat,
+                                     only ids: Set<UUID>?) -> [AnnotationDrawItem] {
         struct Item { let z: Int; let draw: (CGSize) -> Void }
         var items: [Item] = []
+        func included(_ id: UUID) -> Bool { ids?.contains(id) ?? true }
+        let blurRegions = self.blurRegions.filter { included($0.id) }
+        let highlights  = self.highlights.filter  { included($0.id) }
+        let spotlights  = self.spotlights.filter  { included($0.id) }
+        let stepBadges  = self.stepBadges.filter  { included($0.id) }
+        let arrows      = self.arrows.filter      { included($0.id) }
+        let textAnnotations = self.textAnnotations.filter { included($0.id) }
+        let shapes      = self.shapes.filter      { included($0.id) }
+        let imageLayers = self.imageLayers.filter { included($0.id) }
 
         let ciBase = base.cgImage(forProposedRect: nil, context: nil, hints: nil)
             .map { CIImage(cgImage: $0) }
@@ -231,13 +255,10 @@ extension GrabbitDocument {
             })
         }
 
-        guard !items.isEmpty else { return base }
-        return drawOverBase(base) { size in
-            for item in items.sorted(by: { $0.z < $1.z }) { item.draw(size) }
-        }
+        return items.sorted { $0.z < $1.z }.map { (z: $0.z, draw: $0.draw) }
     }
 
-    // MARK: - Region copy
+    // MARK: - Region copy / flatten
 
     /// The base image exactly as the editor displays it underneath the
     /// annotations (i.e. with the border, when enabled). Normalized annotation
@@ -261,6 +282,67 @@ extension GrabbitDocument {
             .intersection(CGRect(x: 0, y: 0, width: w, height: h))
         guard !crop.isNull, crop.width >= 1, crop.height >= 1 else { return nil }
         return full.cropping(to: crop)
+    }
+
+    /// Renders only `ids` (in z-order) onto a transparent canvas the size of the
+    /// displayed base, then crops to the visible (non-transparent) pixels.
+    /// Returns the cropped image and its normalized rect, or nil if nothing
+    /// visible was drawn.
+    func renderedLayer(only ids: Set<UUID>, displayWidth: CGFloat) -> (CGImage, CGRect)? {
+        let base  = displayedBaseImage
+        let items = annotationDrawItems(sampling: base, displayWidth: displayWidth, only: ids)
+        let w = Int(base.size.width), h = Int(base.size.height)
+        guard !items.isEmpty, w > 0, h > 0,
+              let ctx = makeBitmapContext(width: w, height: h) else { return nil }
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        for item in items { item.draw(CGSize(width: w, height: h)) }
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Bounding box of non-transparent pixels. Bitmap memory row 0 is the
+        // top row of the image. RGBA premultipliedLast → alpha is byte 3.
+        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let bpr = ctx.bytesPerRow
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            let row = data + y * bpr
+            var x = 0
+            while x < w {
+                if row[x * 4 + 3] != 0 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+                x += 1
+            }
+        }
+        guard maxX >= minX, maxY >= minY, let full = ctx.makeImage() else { return nil }
+        let cropTL = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        guard let cropped = full.cropping(to: cropTL) else { return nil }
+        let norm = CGRect(x: CGFloat(minX) / CGFloat(w),
+                          y: 1 - CGFloat(maxY + 1) / CGFloat(h),   // back to bottom-left origin
+                          width: cropTL.width / CGFloat(w),
+                          height: cropTL.height / CGFloat(h))
+        return (cropped, norm)
+    }
+
+    /// The base image with `ids` baked in (z-order), at the base image's own
+    /// size: the border (if enabled) is trimmed back off so it isn't applied
+    /// twice, and no shadow is added.
+    func bakedBaseImage(only ids: Set<UUID>, displayWidth: CGFloat) -> NSImage {
+        let hasBorder = borderEnabled && borderWeight > 0
+        let composite = withAnnotations(displayedBaseImage, displayWidth: displayWidth, only: ids)
+        guard let cg = composite.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return currentImage
+        }
+        let out = hasBorder
+            ? cg.cropping(to: CGRect(x: borderWeight, y: borderWeight,
+                                     width: currentImage.size.width,
+                                     height: currentImage.size.height).integral) ?? cg
+            : cg
+        return NSImage(cgImage: out, size: NSSize(width: out.width, height: out.height))
     }
 
     /// `image` as a CGImage of exactly image.size pixels (ignores DPI metadata).
