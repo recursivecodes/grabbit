@@ -168,3 +168,47 @@ class CenteredDocumentView: NSView {
             enclosingScrollView!.contentView)
     }
 }
+
+// MARK: - Shape type picker
+
+/// Segment order of the shape-type picker.
+let shapeTypePickerOrder: [ShapeType] = [.rectangle, .roundedRectangle, .circle]
+
+/// A row of shape "primitives" (rectangle, rounded rectangle, circle) used in
+/// place of a pop-up menu. Icons are template images, so they follow the
+/// system appearance and selection colours.
+func makeShapeTypePicker() -> NSSegmentedControl {
+    let names = ["Rectangle", "Rounded Rectangle", "Circle"]
+    let images = shapeTypePickerOrder.enumerated().map { i, type in
+        shapeTypeIcon(type, accessibilityDescription: names[i])
+    }
+    let picker = NSSegmentedControl(images: images, trackingMode: .selectOne,
+                                    target: nil, action: nil)
+    picker.segmentStyle = .rounded
+    for i in 0..<picker.segmentCount {
+        picker.setWidth(48, forSegment: i)
+        picker.setToolTip(names[i], forSegment: i)
+    }
+    picker.selectedSegment = 0
+    return picker
+}
+
+private func shapeTypeIcon(_ type: ShapeType, accessibilityDescription: String) -> NSImage {
+    let size = NSSize(width: 30, height: 20)
+    let image = NSImage(size: size, flipped: false) { bounds in
+        let r = bounds.insetBy(dx: 2, dy: 2)
+        let path: NSBezierPath
+        switch type {
+        case .rectangle:        path = NSBezierPath(rect: r)
+        case .roundedRectangle: path = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
+        case .circle:           path = NSBezierPath(ovalIn: r.insetBy(dx: (r.width - r.height) / 2, dy: 0))
+        }
+        path.lineWidth = 1.5
+        NSColor.black.setStroke()
+        path.stroke()
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = accessibilityDescription
+    return image
+}

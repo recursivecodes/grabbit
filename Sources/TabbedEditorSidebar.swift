@@ -26,7 +26,7 @@ class TabbedEditorSidebar: NSView {
         textFontColorWell: NSColorWell,
         textOutlineColorWell: NSColorWell,
         textOutlineWeightSlider: NSSlider, textOutlineWeightLabel: NSTextField,
-        shapeTypePopup: NSPopUpButton,
+        shapeTypePicker: NSSegmentedControl,
         shapeBorderWeightSlider: NSSlider, shapeBorderWeightLabel: NSTextField,
         shapeBorderColorWell: NSColorWell,
         shapeFillColorWell: NSColorWell,
@@ -243,7 +243,12 @@ class TabbedEditorSidebar: NSView {
         propertiesStack.addArrangedSubview(shapeHeader)
         shapePropViews.append(shapeHeader)
 
-        let shapeTypeRow = makeSidebarRow("Type", shapeTypePopup)
+        // Shape primitives row (no label — the icons speak for themselves).
+        shapeTypePicker.translatesAutoresizingMaskIntoConstraints = false
+        let shapeTypeRow = NSStackView(views: [shapeTypePicker])
+        shapeTypeRow.orientation = .horizontal
+        shapeTypeRow.alignment = .centerY
+        shapeTypeRow.edgeInsets = NSEdgeInsets(top: 4, left: 14, bottom: 4, right: 14)
         shapeTypeRow.isHidden = true
         propertiesStack.addArrangedSubview(shapeTypeRow)
         shapePropViews.append(shapeTypeRow)

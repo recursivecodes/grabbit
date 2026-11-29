@@ -192,6 +192,7 @@ class AnnotationOverlay: NSView {
     var onCopy:                   (() -> Void)?
     var onTextSelectionChanged:   ((TextAnnotation?) -> Void)?
     var onStepSelectionChanged:   ((StepBadge?) -> Void)?
+    var onShapeSelectionChanged:  ((Shape?) -> Void)?
     var onActivateTool:           ((AnnotationTool) -> Void)?
     var onSelectionChanged:       ((AnnotationTool) -> Void)?  // fires when a hit-test selects an annotation
     var imageProvider:            (() -> NSImage?)?
@@ -206,7 +207,12 @@ class AnnotationOverlay: NSView {
             onTextSelectionChanged?(ann)
         }
     }
-    private var selectedShapeID:      UUID?
+    private var selectedShapeID:      UUID? {
+        didSet {
+            guard selectedShapeID != oldValue else { return }
+            onShapeSelectionChanged?(selectedShapeID.flatMap { id in shapes.first { $0.id == id } })
+        }
+    }
     private var selectedBlurID:       UUID?
     private var selectedHighlightID:  UUID?
     private var selectedSpotlightID:  UUID?

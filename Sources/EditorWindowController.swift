@@ -65,7 +65,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var textFontColorWell:       NSColorWell!
     private var textOutlineColorWell:    NSColorWell!
     private var textOutlineWeightSlider: NSSlider!;  private var textOutlineWeightLabel: NSTextField!
-    private var shapeTypePopup:          NSPopUpButton!
+    private var shapeTypePicker:         NSSegmentedControl!
     private var shapeBorderWeightSlider: NSSlider!;  private var shapeBorderWeightLabel: NSTextField!
     private var shapeBorderColorWell:    NSColorWell!
     private var shapeFillColorWell:      NSColorWell!
@@ -394,13 +394,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let toWtSlider   = sld(0, 20, Double(doc.textOutlineWeight))
         let toWtLabel    = vlbl(fmt(doc.textOutlineWeight))
 
-        let shapeTypePopupLocal = NSPopUpButton(frame: .zero, pullsDown: false)
-        shapeTypePopupLocal.controlSize = .small
-        shapeTypePopupLocal.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        shapeTypePopupLocal.addItem(withTitle: "Rectangle")
-        shapeTypePopupLocal.addItem(withTitle: "Circle")
-        shapeTypePopupLocal.addItem(withTitle: "Rounded Rectangle")
-        shapeTypePopupLocal.selectItem(at: 0)
+        let shapeTypePickerLocal = makeShapeTypePicker()
         let shapeBorderSlider = sld(0, 50, Double(doc.shapeBorderWeight))
         let shapeBorderLabel  = vlbl(fmt(doc.shapeBorderWeight))
         let shapeBorderWell   = well(doc.shapeBorderColor)
@@ -450,7 +444,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             textFontColorWell: tfColorWell,
             textOutlineColorWell: toColorWell,
             textOutlineWeightSlider: toWtSlider, textOutlineWeightLabel: toWtLabel,
-            shapeTypePopup: shapeTypePopupLocal,
+            shapeTypePicker: shapeTypePickerLocal,
             shapeBorderWeightSlider: shapeBorderSlider, shapeBorderWeightLabel: shapeBorderLabel,
             shapeBorderColorWell: shapeBorderWell,
             shapeFillColorWell: shapeFillWell,
@@ -514,7 +508,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         textFontSizeSlider = tfSizeSlider;   textFontSizeLabel = tfSizeLabel
         textFontColorWell = tfColorWell;     textOutlineColorWell = toColorWell
         textOutlineWeightSlider = toWtSlider; textOutlineWeightLabel = toWtLabel
-        shapeTypePopup = shapeTypePopupLocal
+        shapeTypePicker = shapeTypePickerLocal
         shapeBorderWeightSlider = shapeBorderSlider; shapeBorderWeightLabel = shapeBorderLabel
         shapeBorderColorWell = shapeBorderWell;      shapeFillColorWell = shapeFillWell
         blurIntensitySlider = blurIntensitySliderLocal; blurIntensityLabel = blurIntensityLabelLocal
@@ -570,7 +564,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         textFontSizeSlider.target  = self; textFontSizeSlider.action  = #selector(textFontSizeChanged(_:))
         textOutlineWeightSlider.target = self
         textOutlineWeightSlider.action = #selector(textOutlineWeightChanged(_:))
-        shapeTypePopup.target          = self; shapeTypePopup.action          = #selector(shapeTypeChanged(_:))
+        shapeTypePicker.target         = self; shapeTypePicker.action         = #selector(shapeTypeChanged(_:))
         shapeBorderWeightSlider.target = self; shapeBorderWeightSlider.action = #selector(shapeBorderWeightChanged(_:))
         shapeBorderColorWell.target    = self; shapeBorderColorWell.action    = #selector(colorPanelChanged)
         shapeFillColorWell.target      = self; shapeFillColorWell.action      = #selector(colorPanelChanged)
@@ -644,6 +638,14 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             case .none:      self.annotationOverlay.activeTool = .none
             }
             self.window?.makeFirstResponder(self.annotationOverlay)
+        }
+
+        // Selecting a shape shows its type in the picker; deselecting shows the
+        // default type for new shapes again.
+        annotationOverlay.onShapeSelectionChanged = { [weak self] shape in
+            guard let self else { return }
+            let type = shape?.shapeType ?? self.grabbitDocument.shapeType
+            self.shapeTypePicker.selectedSegment = shapeTypePickerOrder.firstIndex(of: type) ?? 0
         }
 
         annotationOverlay.onStepSelectionChanged = { [weak self] badge in
@@ -1485,10 +1487,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.savePrefs()
     }
 
-    @objc private func shapeTypeChanged(_ popup: NSPopUpButton) {
-        let types: [ShapeType] = [.rectangle, .circle, .roundedRectangle]
-        guard popup.indexOfSelectedItem >= 0, popup.indexOfSelectedItem < types.count else { return }
-        grabbitDocument.shapeType = types[popup.indexOfSelectedItem]
+    @objc private func shapeTypeChanged(_ picker: NSSegmentedControl) {
+        guard shapeTypePickerOrder.indices.contains(picker.selectedSegment) else { return }
+        grabbitDocument.shapeType = shapeTypePickerOrder[picker.selectedSegment]
         annotationOverlay.currentShapeType = grabbitDocument.shapeType
         annotationOverlay.updateSelectedShape(shapeType: grabbitDocument.shapeType)
         grabbitDocument.savePrefs()
@@ -1677,8 +1678,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         textOutlineWeightSlider.doubleValue = Double(doc.textOutlineWeight)
         textOutlineWeightLabel.stringValue  = fmt(doc.textOutlineWeight)
 
-        let shapeTypes: [ShapeType] = [.rectangle, .circle, .roundedRectangle]
-        if let idx = shapeTypes.firstIndex(of: doc.shapeType) { shapeTypePopup.selectItem(at: idx) }
+        shapeTypePicker.selectedSegment = shapeTypePickerOrder.firstIndex(of: doc.shapeType) ?? 0
         shapeBorderWeightSlider.doubleValue = Double(doc.shapeBorderWeight)
         shapeBorderWeightLabel.stringValue  = fmt(doc.shapeBorderWeight)
         shapeBorderColorWell.color          = doc.shapeBorderColor
@@ -1688,7 +1688,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         highlightOpacitySlider.doubleValue  = Double(doc.highlightOpacity * 100)
         highlightOpacityLabel.stringValue   = fmtPct(doc.highlightOpacity)
 
-        if let idx = shapeTypes.firstIndex(of: doc.spotlightShapeType) {
+        let spotlightShapeTypes: [ShapeType] = [.rectangle, .circle, .roundedRectangle]  // popup order
+        if let idx = spotlightShapeTypes.firstIndex(of: doc.spotlightShapeType) {
             spotlightShapePopup.selectItem(at: idx)
         }
         spotlightOverlayColorWell.color    = doc.spotlightOverlayColor
