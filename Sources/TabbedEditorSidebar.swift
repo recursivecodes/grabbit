@@ -164,7 +164,8 @@ class TabbedEditorSidebar: NSView {
             "Drag on empty space — or ⌥-drag anywhere — to select an area of the screenshot (⇧ for a square):\n" +
             "⌘C  copy the area\n" +
             "⌘V  paste as a movable layer\n" +
-            "⌘J  copy straight to a new layer\n\n" +
+            "⌘J  copy straight to a new layer\n" +
+            "Drag the area to copy it and move the copy\n\n" +
             "Right-click for:\n" +
             "Flatten Selected (⌘E) — merge selected into one layer\n" +
             "Flatten — bake selected into the screenshot\n" +

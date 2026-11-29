@@ -255,6 +255,9 @@ class AnnotationOverlay: NSView {
         case movingStep(id: UUID, origCenter: CGPoint, currentCenter: CGPoint)
         case newSelection(start: CGPoint, current: CGPoint)
         case movingImageLayerWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
+        /// Dragging from inside the region selection. `image` is the copied
+        /// pixels, taken once the pointer has actually moved (nil until then).
+        case liftingSelection(rect: CGRect, start: CGPoint, image: CGImage?)
         case resizingImageLayer(id: UUID, corner: ResizeCorner, originalRect: CGRect)
     }
     private var dragState: DragState = .none
@@ -448,6 +451,9 @@ class AnnotationOverlay: NSView {
         // Region selection marquee (Select tool) — drawn above all annotations.
         if case .newSelection(let s, let c) = dragState {
             drawSelectionMarquee(CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized)
+        } else if case .liftingSelection(_, _, let img?) = dragState, let lr = liveDragRect {
+            // The lifted copy follows the pointer until it's dropped.
+            drawImageLayer(ImageLayer(rect: .zero, image: img), viewRect: lr.standardized, selected: true)
         } else if let sel = selectionRect {
             drawSelectionMarquee(normRectToView(sel).standardized)
         }
@@ -897,6 +903,8 @@ class AnnotationOverlay: NSView {
     /// of any selected rect-based annotation, otherwise nil.
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
+        // Inside the region selection: it can be dragged to copy it.
+        if let sel = selectionRect, normRectToView(sel).standardized.contains(pt) { return .openHand }
         // Collect all rect-based annotations that have a selected state.
         var rects: [(CGRect, UUID)] = []
         if let id = selectedShapeID,
@@ -1435,6 +1443,15 @@ class AnnotationOverlay: NSView {
             return
         }
 
+        // ── Press inside the region selection: dragging lifts a copy of it. The
+        //    pixels are only taken on the first real movement, so a plain click
+        //    leaves the selection as it is. ──────────────────────────────────────
+        if editingID == nil, let sel = selectionRect,
+           normRectToView(sel).standardized.contains(loc) {
+            dragState = .liftingSelection(rect: sel, start: loc, image: nil)
+            return
+        }
+
         // ── Universal hit-test: clicking any existing annotation always wins,
         //    regardless of which tool is active. ─────────────────────────────────
         if hitTestAndStartDrag(at: loc, clickCount: event.clickCount) { return }
@@ -1726,6 +1743,18 @@ class AnnotationOverlay: NSView {
             let orig = viewRect(for: origRect)
             liveDragRect = orig.offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
 
+        case .liftingSelection(let rect, let start, var image):
+            if image == nil {
+                // Ignore tiny jitters so a click doesn't create a copy.
+                guard hypot(loc.x - start.x, loc.y - start.y) >= 3 else { break }
+                image = document?.basePixels(in: rect)
+                guard image != nil else { dragState = .none; break }
+                NSCursor.closedHand.set()
+            }
+            // Not clamped, like moving a layer.
+            liveDragRect = viewRect(for: rect).offsetBy(dx: loc.x - start.x, dy: loc.y - start.y)
+            dragState = .liftingSelection(rect: rect, start: start, image: image)
+
         case .resizingImageLayer(_, let corner, let originalRect):
             // Aspect ratio is locked by default; hold Shift for a free resize.
             liveDragRect = shiftDown
@@ -1984,6 +2013,18 @@ class AnnotationOverlay: NSView {
         case .movingImageLayerWhole(let id, _, _), .resizingImageLayer(let id, _, _):
             if let lr = liveDragRect {
                 document?.updateImageLayer(id: id, rect: viewRectToNorm(lr.standardized))
+            }
+
+        case .liftingSelection(_, _, let image):
+            // Drop the copy as a new layer where it was released (one undo step).
+            // A click without a drag leaves the selection untouched.
+            if let image, let lr = liveDragRect {
+                let layer = ImageLayer(zOrder: document?.nextZOrder() ?? 0,
+                                       rect: viewRectToNorm(lr.standardized), image: image)
+                document?.addImageLayer(layer)
+                clearAllSelections()          // also drops the marquee
+                selectedImageLayerID = layer.id
+                notifySelection(.select)
             }
 
         case .none:
