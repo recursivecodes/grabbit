@@ -576,7 +576,7 @@ class AnnotationOverlay: NSView {
 
     /// Smallest distance of the diamond from the top-right corner, so it never
     /// sits on top of that corner's resize handle when the radius is small.
-    private let cornerRadiusHandleMinInset: CGFloat = 16
+    private let cornerRadiusHandleMinInset: CGFloat = 18
 
     private func clampedCornerRadius(_ radius: CGFloat, for rect: CGRect) -> CGFloat {
         let r = rect.standardized
@@ -592,7 +592,7 @@ class AnnotationOverlay: NSView {
 
     /// The classic yellow diamond used for corner-radius adjustment.
     private func drawCornerRadiusHandle(at p: CGPoint) {
-        let d: CGFloat = 6
+        let d: CGFloat = 8   // half-diagonal: 16 pt tip to tip
         let diamond = NSBezierPath()
         diamond.move(to: CGPoint(x: p.x, y: p.y + d))
         diamond.line(to: CGPoint(x: p.x + d, y: p.y))
