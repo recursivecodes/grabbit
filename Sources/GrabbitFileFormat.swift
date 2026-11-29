@@ -102,16 +102,20 @@ struct CodableShape: Codable {
     let id: UUID; let zOrder: Int
     let rect: CodableRect; let shapeType: CodableShapeType
     let borderWeight: Double; let borderColor: CodableColor; let fillColor: CodableColor
+    /// Optional so sidecars written before corner radii were adjustable still
+    /// decode; they get the previous fixed radius of 10.
+    let cornerRadius: Double?
     init(_ s: Shape) {
         id = s.id; zOrder = s.zOrder
         rect = CodableRect(s.rect); shapeType = CodableShapeType(s.shapeType)
         borderWeight = Double(s.borderWeight)
         borderColor = CodableColor(s.borderColor); fillColor = CodableColor(s.fillColor)
+        cornerRadius = Double(s.cornerRadius)
     }
     var shape: Shape {
         Shape(id: id, zOrder: zOrder, rect: rect.cgRect, shapeType: shapeType.shapeType,
               borderWeight: CGFloat(borderWeight), borderColor: borderColor.nsColor,
-              fillColor: fillColor.nsColor)
+              fillColor: fillColor.nsColor, cornerRadius: CGFloat(cornerRadius ?? 10))
     }
 }
 
