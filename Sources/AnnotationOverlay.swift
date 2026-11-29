@@ -22,6 +22,9 @@ struct Shape {
     var borderWeight: CGFloat
     var borderColor: NSColor
     var fillColor: NSColor
+    /// Corner radius for `.roundedRectangle`, in display points (scaled for
+    /// export like `borderWeight`). Clamped to half the shorter side when drawn.
+    var cornerRadius: CGFloat = 10
 }
 
 // MARK: - BlurRegion
@@ -141,6 +144,8 @@ class AnnotationOverlay: NSView {
     var currentBorderWeight:  CGFloat   = 2
     var currentBorderColor:   NSColor   = .black
     var currentFillColor:     NSColor   = .clear
+    /// Radius for new rounded rectangles — follows the last radius the user set.
+    var currentCornerRadius:  CGFloat   = 10
     var currentBlurIntensity: CGFloat   = 80
     var currentBlurStyle:     BlurStyle = .blur
     var currentHighlightColor:       NSColor = NSColor(red: 1.0, green: 0.95, blue: 0.0, alpha: 1.0)
@@ -208,6 +213,7 @@ class AnnotationOverlay: NSView {
         case newShape(start: CGPoint, current: CGPoint)
         case movingShapeWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
         case resizingShape(id: UUID, corner: ResizeCorner, originalRect: CGRect)
+        case adjustingCornerRadius(id: UUID)
         case newBlur(start: CGPoint, current: CGPoint)
         case movingBlurWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
         case resizingBlur(id: UUID, corner: ResizeCorner, originalRect: CGRect)
@@ -228,6 +234,7 @@ class AnnotationOverlay: NSView {
     private var liveDragArrowEnd:   CGPoint?
     private var liveDragRect:       CGRect?
     private var liveDragTextPos:    CGPoint?   // for text move preview
+    private var liveCornerRadius:   CGFloat?   // for corner-radius drag preview
     // Anchor point (view coords) captured at mouseDown for whole-move drags.
     private var dragAnchor:         CGPoint = .zero
 
@@ -289,12 +296,23 @@ class AnnotationOverlay: NSView {
                                      height: s.rect.height * imageDisplayRect.height)
                 drawRect = CGRect(origin: viewOrigin, size: viewSize)
             }
+            let radius: CGFloat
+            if case .adjustingCornerRadius(let id) = dragState, id == s.id, let lr = liveCornerRadius {
+                radius = lr
+            } else {
+                radius = s.cornerRadius
+            }
             items.append(DrawItem(zOrder: s.zOrder) {
                 self.drawShapeRect(drawRect.standardized, shapeType: s.shapeType,
                                    borderWeight: s.borderWeight, borderColor: s.borderColor,
-                                   fillColor: s.fillColor, selected: self.selectedShapeID == s.id)
+                                   fillColor: s.fillColor, cornerRadius: radius,
+                                   selected: self.selectedShapeID == s.id)
                 if self.selectedShapeID == s.id {
                     self.drawCornerHandles(for: drawRect.standardized)
+                    if s.shapeType == .roundedRectangle {
+                        self.drawCornerRadiusHandle(
+                            at: self.cornerRadiusHandlePoint(for: drawRect, radius: radius))
+                    }
                 }
             })
         }
@@ -382,7 +400,8 @@ class AnnotationOverlay: NSView {
             let rect = CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized
             drawShapeRect(rect, shapeType: currentShapeType,
                          borderWeight: currentBorderWeight, borderColor: currentBorderColor,
-                         fillColor: currentFillColor, selected: false)
+                         fillColor: currentFillColor, cornerRadius: currentCornerRadius,
+                         selected: false)
         }
         if case .newBlur(let s, let c) = dragState {
             let rect = CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized
@@ -478,13 +497,15 @@ class AnnotationOverlay: NSView {
 
     private func drawShapeRect(_ rect: CGRect, shapeType: ShapeType,
                                borderWeight: CGFloat, borderColor: NSColor,
-                               fillColor: NSColor, selected: Bool) {
+                               fillColor: NSColor, cornerRadius: CGFloat, selected: Bool) {
         let r = rect.standardized
         let path = NSBezierPath()
         switch shapeType {
         case .circle:           path.appendOval(in: r)
         case .rectangle:        path.appendRect(r)
-        case .roundedRectangle: path.appendRoundedRect(r, xRadius: 10, yRadius: 10)
+        case .roundedRectangle:
+            let cr = clampedCornerRadius(cornerRadius, for: r)
+            path.appendRoundedRect(r, xRadius: cr, yRadius: cr)
         }
         if fillColor.alphaComponent > 0 { fillColor.setFill(); path.fill() }
         borderColor.setStroke(); path.lineWidth = borderWeight; path.stroke()
@@ -495,6 +516,47 @@ class AnnotationOverlay: NSView {
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
             selPath.setLineDash([5, 3], count: 2, phase: 0); selPath.stroke()
         }
+    }
+
+    // MARK: Corner radius handle
+
+    /// Smallest distance of the diamond from the top-right corner, so it never
+    /// sits on top of that corner's resize handle when the radius is small.
+    private let cornerRadiusHandleMinInset: CGFloat = 16
+
+    private func clampedCornerRadius(_ radius: CGFloat, for rect: CGRect) -> CGFloat {
+        let r = rect.standardized
+        return max(0, min(radius, min(r.width, r.height) / 2))
+    }
+
+    /// Where the diamond sits: on the top edge, where the top-right curve begins.
+    private func cornerRadiusHandlePoint(for rect: CGRect, radius: CGFloat) -> CGPoint {
+        let r = rect.standardized
+        let inset = max(clampedCornerRadius(radius, for: r), cornerRadiusHandleMinInset)
+        return CGPoint(x: max(r.minX, r.maxX - inset), y: r.maxY)
+    }
+
+    /// The classic yellow diamond used for corner-radius adjustment.
+    private func drawCornerRadiusHandle(at p: CGPoint) {
+        let d: CGFloat = 6
+        let diamond = NSBezierPath()
+        diamond.move(to: CGPoint(x: p.x, y: p.y + d))
+        diamond.line(to: CGPoint(x: p.x + d, y: p.y))
+        diamond.line(to: CGPoint(x: p.x, y: p.y - d))
+        diamond.line(to: CGPoint(x: p.x - d, y: p.y))
+        diamond.close()
+        NSColor.systemYellow.setFill(); diamond.fill()
+        NSColor.black.withAlphaComponent(0.8).setStroke()
+        diamond.lineWidth = 1.5; diamond.stroke()
+    }
+
+    /// If `pt` is on the selected rounded rectangle's diamond, returns that shape.
+    private func hitCornerRadiusHandle(at pt: CGPoint) -> Shape? {
+        guard let id = selectedShapeID,
+              let s = shapes.first(where: { $0.id == id }),
+              s.shapeType == .roundedRectangle else { return nil }
+        let h = cornerRadiusHandlePoint(for: viewRect(for: s.rect), radius: s.cornerRadius)
+        return hypot(pt.x - h.x, pt.y - h.y) <= handleRadius ? s : nil
     }
 
     private func drawResizeHandle(at point: CGPoint) {
@@ -745,6 +807,7 @@ class AnnotationOverlay: NSView {
     /// Returns the appropriate resize cursor if `pt` is over a corner handle
     /// of any selected rect-based annotation, otherwise nil.
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
+        if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
         // Collect all rect-based annotations that have a selected state.
         var rects: [(CGRect, UUID)] = []
         if let id = selectedShapeID,
@@ -921,6 +984,14 @@ class AnnotationOverlay: NSView {
             liveDragArrowStart = arrow.start
             liveDragArrowEnd   = arrow.end
             dragAnchor = loc
+            return true
+        }
+
+        // Corner-radius diamond (only on a selected rounded rectangle).
+        if let shape = hitCornerRadiusHandle(at: loc) {
+            dragState = .adjustingCornerRadius(id: shape.id)
+            liveCornerRadius = shape.cornerRadius
+            needsDisplay = true
             return true
         }
 
@@ -1286,6 +1357,13 @@ class AnnotationOverlay: NSView {
             liveDragRect = resizedViewRect(originalRect: originalRect, corner: corner,
                                            currentLoc: clamped, shift: shiftDown)
 
+        case .adjustingCornerRadius(let id):
+            // The radius is the diamond's distance from the right edge.
+            if let s = shapes.first(where: { $0.id == id }) {
+                let vr = viewRect(for: s.rect).standardized
+                liveCornerRadius = clampedCornerRadius(vr.maxX - loc.x, for: vr)
+            }
+
         case .newBlur(let start, _):
             var end = clamped
             if shiftDown {
@@ -1459,7 +1537,8 @@ class AnnotationOverlay: NSView {
                                   rect: normRect, shapeType: currentShapeType,
                                   borderWeight: currentBorderWeight,
                                   borderColor: currentBorderColor,
-                                  fillColor: currentFillColor)
+                                  fillColor: currentFillColor,
+                                  cornerRadius: currentCornerRadius)
                 document?.addShape(shape)
                 selectedShapeID = shape.id
             }
@@ -1476,6 +1555,12 @@ class AnnotationOverlay: NSView {
         case .resizingShape(let id, _, _):
             if let lr = liveDragRect {
                 document?.updateShape(id: id, rect: viewRectToNorm(lr.standardized))
+            }
+
+        case .adjustingCornerRadius(let id):
+            if let r = liveCornerRadius {
+                document?.updateShape(id: id, cornerRadius: r)
+                currentCornerRadius = r
             }
 
         case .newBlur(let start, let current):
@@ -1597,6 +1682,7 @@ class AnnotationOverlay: NSView {
         liveDragArrowEnd   = nil
         liveDragRect       = nil
         liveDragTextPos    = nil
+        liveCornerRadius   = nil
         needsDisplay = true
         // Restore default cursor after drag ends.
         window?.invalidateCursorRects(for: self)

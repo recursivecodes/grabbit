@@ -568,13 +568,13 @@ class GrabbitDocument: NSDocument {
 
     func updateShape(id: UUID, rect: CGRect? = nil, shapeType: ShapeType? = nil,
                      borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
-                     fillColor: NSColor? = nil) {
+                     fillColor: NSColor? = nil, cornerRadius: CGFloat? = nil) {
         guard let idx = shapes.firstIndex(where: { $0.id == id }) else { return }
         let prev = shapes[idx]
         undoManager?.registerUndo(withTarget: self) { doc in
             doc.updateShape(id: id, rect: prev.rect, shapeType: prev.shapeType,
                             borderWeight: prev.borderWeight, borderColor: prev.borderColor,
-                            fillColor: prev.fillColor)
+                            fillColor: prev.fillColor, cornerRadius: prev.cornerRadius)
         }
         undoManager?.setActionName("Edit Shape")
         if let v = rect         { shapes[idx].rect         = v }
@@ -582,6 +582,7 @@ class GrabbitDocument: NSDocument {
         if let v = borderWeight { shapes[idx].borderWeight = v }
         if let v = borderColor  { shapes[idx].borderColor  = v }
         if let v = fillColor    { shapes[idx].fillColor    = v }
+        if let v = cornerRadius { shapes[idx].cornerRadius = v }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
     }

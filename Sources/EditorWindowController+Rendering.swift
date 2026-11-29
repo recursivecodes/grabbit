@@ -170,8 +170,9 @@ extension GrabbitDocument {
                 switch shape.shapeType {
                 case .circle:           path.appendOval(in: rect)
                 case .rectangle:        path.appendRect(rect)
-                case .roundedRectangle: path.appendRoundedRect(rect,
-                                            xRadius: 10 * scale, yRadius: 10 * scale)
+                case .roundedRectangle:
+                    let cr = max(0, min(shape.cornerRadius * scale, min(rect.width, rect.height) / 2))
+                    path.appendRoundedRect(rect, xRadius: cr, yRadius: cr)
                 }
                 if shape.fillColor.alphaComponent > 0 {
                     shape.fillColor.setFill(); path.fill()

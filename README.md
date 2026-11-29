@@ -21,7 +21,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Annotation tools**
   - Arrows — click-drag to draw; drag the tail handle to reposition; drag the body to move
   - Text — click to place, double-click to edit inline; configurable font, size, color, and outline
-  - Shapes — rectangle, circle, rounded rectangle with configurable border and fill
+  - Shapes — rectangle, circle, rounded rectangle (adjustable corner radius) with configurable border and fill
   - Blur / Pixelate — draw a rectangle to obscure any region; choose Gaussian Blur or Pixelate style; intensity slider 1–100
   - Highlight — draw a semi-transparent color band over any region; configurable color and opacity
   - Spotlight — draw a window that stays bright while the surrounding image is dimmed; supports rectangle, circle, and rounded rectangle shapes; configurable overlay color and opacity; multiple spotlights can be placed without masking each other
@@ -132,7 +132,7 @@ Select a tool from the toolbar at the top of the editor:
 |------|-----------|
 | **Arrow** | Click-drag to draw. Drag the tail handle to reposition the start point. Drag the body to move the whole arrow. |
 | **Text** | Click to place a text box. Double-click an existing label to edit it inline. Drag to reposition. |
-| **Shape** | Click-drag to draw. Drag the corner handles to resize. Drag the body to move. |
+| **Shape** | Click-drag to draw. Drag the corner handles to resize. Drag the body to move. On a selected rounded rectangle, drag the yellow diamond on the top edge to change the corner radius. |
 | **Blur / Pixelate** | Click-drag to draw a blur region. Choose Gaussian Blur or Pixelate in the sidebar. Use the Intensity slider to control how strongly the content is obscured. |
 | **Highlight** | Click-drag to draw a highlight band. Choose the color and opacity in the sidebar. |
 | **Spotlight** | Click-drag to draw a spotlight window. The area outside the window is dimmed by an overlay. Choose the shape (rectangle, circle, rounded rectangle), overlay color, and opacity in the sidebar. Multiple spotlights can be placed and they all share a single overlay layer. |
