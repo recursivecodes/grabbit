@@ -30,6 +30,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Image editing**
   - Crop — drag handles to define a crop region, then press Return to apply
   - Resize — enter target dimensions in a dialog to resize the image
+- **Image layers** — paste an image (⌘V) as a movable, resizable layer
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
 - **Clicking to select** — click any annotation in no-tool mode to automatically activate the correct tool and select that annotation
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
@@ -142,6 +143,8 @@ Select a tool from the toolbar at the top of the editor:
 | **Resize** | Opens a dialog to enter target dimensions. |
 
 Click any annotation while no tool is active to select it — the correct tool activates automatically. Select any annotation and press **Delete** or **Backspace** to remove it. Right-click for a context menu including layer arrangement (Bring to Front, Bring Forward, Send Backward, Send to Back).
+
+Press **⌘V** to paste an image from the clipboard as a movable, resizable image layer — the corner handles keep its aspect ratio; hold **⇧** to change it.
 
 Crop and resize change the screenshot itself; saving writes that change back to the library image.
 

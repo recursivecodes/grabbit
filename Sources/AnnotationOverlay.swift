@@ -69,6 +69,18 @@ struct StepBadge {
     var textColor: NSColor
 }
 
+// MARK: - ImageLayer
+
+/// A bitmap layer — typically a region copied from the base screenshot (or an
+/// image pasted from another app) that can be moved, resized and z-ordered
+/// like any other annotation.
+struct ImageLayer {
+    var id = UUID()
+    var zOrder: Int = 0
+    var rect: CGRect      // normalized 0-1 relative to imageDisplayRect, y=0 at bottom
+    var image: CGImage
+}
+
 // MARK: - Arrow
 
 struct Arrow {
@@ -128,6 +140,7 @@ class AnnotationOverlay: NSView {
     var highlights:      [Highlight]      { document?.highlights      ?? [] }
     var spotlights:      [Spotlight]      { document?.spotlights      ?? [] }
     var stepBadges:      [StepBadge]      { document?.stepBadges      ?? [] }
+    var imageLayers:     [ImageLayer]     { document?.imageLayers     ?? [] }
 
     // MARK: Current tool defaults (set by EditorWindowController from sidebar)
     var currentWeight:        CGFloat   = 2
@@ -163,6 +176,7 @@ class AnnotationOverlay: NSView {
             if activeTool != .highlight { selectedHighlightID = nil }
             if activeTool != .spotlight { selectedSpotlightID = nil }
             if activeTool != .step      { selectedStepID = nil }
+            selectedImageLayerID = nil
             needsDisplay = true
         }
     }
@@ -190,6 +204,7 @@ class AnnotationOverlay: NSView {
     private var selectedBlurID:       UUID?
     private var selectedHighlightID:  UUID?
     private var selectedSpotlightID:  UUID?
+    private var selectedImageLayerID: UUID?
     private var selectedStepID:       UUID? {
         didSet {
             let badge = selectedStepID.flatMap { id in stepBadges.first { $0.id == id } }
@@ -220,6 +235,8 @@ class AnnotationOverlay: NSView {
         case resizingSpotlight(id: UUID, corner: ResizeCorner, originalRect: CGRect)
         case newStep(position: CGPoint)
         case movingStep(id: UUID, origCenter: CGPoint, currentCenter: CGPoint)
+        case movingImageLayerWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
+        case resizingImageLayer(id: UUID, corner: ResizeCorner, originalRect: CGRect)
     }
     private var dragState: DragState = .none
 
@@ -369,6 +386,20 @@ class AnnotationOverlay: NSView {
             }
             items.append(DrawItem(zOrder: b.zOrder) {
                 self.drawStepBadge(drawBadge, selected: self.selectedStepID == b.id)
+            })
+        }
+
+        for layer in imageLayers {
+            let l = layer
+            let drawRect: CGRect
+            if dragState.isMovingOrResizingImageLayer(id: l.id), let lr = liveDragRect {
+                drawRect = lr.standardized
+            } else {
+                drawRect = normRectToView(l.rect).standardized
+            }
+            items.append(DrawItem(zOrder: l.zOrder) {
+                self.drawImageLayer(l, viewRect: drawRect,
+                                    selected: self.selectedImageLayerID == l.id)
             })
         }
 
@@ -668,6 +699,23 @@ class AnnotationOverlay: NSView {
         }
     }
 
+    private func drawImageLayer(_ layer: ImageLayer, viewRect: CGRect, selected: Bool) {
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.saveGState()
+            ctx.interpolationQuality = .high
+            ctx.draw(layer.image, in: viewRect)
+            ctx.restoreGState()
+        }
+        if selected {
+            let border = NSBezierPath(rect: viewRect)
+            border.lineWidth = 1.5
+            NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
+            border.setLineDash([5, 3], count: 2, phase: 0)
+            border.stroke()
+            drawCornerHandles(for: viewRect)
+        }
+    }
+
     private func drawOCRRegion(_ rect: CGRect) {
         // Semi-transparent teal fill to distinguish from other tools.
         NSColor.systemTeal.withAlphaComponent(0.15).setFill()
@@ -763,6 +811,10 @@ class AnnotationOverlay: NSView {
            let s = spotlights.first(where: { $0.id == id }) {
             rects.append((viewRect(for: s.rect), id))
         }
+        if let id = selectedImageLayerID,
+           let l = imageLayers.first(where: { $0.id == id }) {
+            rects.append((viewRect(for: l.rect), id))
+        }
 
         for (vr, _) in rects {
             guard let corner = hitCorner(of: vr, at: pt) else { continue }
@@ -783,6 +835,7 @@ class AnnotationOverlay: NSView {
             + blurRegions.map { viewRect(for: $0.rect) }
             + highlights.map  { viewRect(for: $0.rect) }
             + spotlights.map  { viewRect(for: $0.rect) }
+            + imageLayers.map { viewRect(for: $0.rect) }
         for vr in allAnnotations {
             if let vr, vr.standardized.contains(pt) { return .openHand }
         }
@@ -929,6 +982,7 @@ class AnnotationOverlay: NSView {
         enum AnyAnnotation {
             case arrow(Arrow), text(TextAnnotation), shape(Shape)
             case blur(BlurRegion), highlight(Highlight), spotlight(Spotlight), step(StepBadge)
+            case image(ImageLayer)
             var zOrder: Int {
                 switch self {
                 case .arrow(let a):     return a.zOrder
@@ -938,6 +992,7 @@ class AnnotationOverlay: NSView {
                 case .highlight(let h): return h.zOrder
                 case .spotlight(let s): return s.zOrder
                 case .step(let s):      return s.zOrder
+                case .image(let l):     return l.zOrder
                 }
             }
         }
@@ -949,6 +1004,7 @@ class AnnotationOverlay: NSView {
         highlights.forEach      { all.append(.highlight($0)) }
         spotlights.forEach      { all.append(.spotlight($0)) }
         stepBadges.forEach      { all.append(.step($0)) }
+        imageLayers.forEach     { all.append(.image($0)) }
         all.sort { $0.zOrder > $1.zOrder }
 
         for item in all {
@@ -1088,6 +1144,26 @@ class AnnotationOverlay: NSView {
                     notifySelection(.step)
                     return true
                 }
+
+            case .image(let layer):
+                let vr = viewRect(for: layer.rect)
+                if let corner = hitCorner(of: vr, at: loc) {
+                    clearAllSelections()
+                    selectedImageLayerID = layer.id
+                    dragState = .resizingImageLayer(id: layer.id, corner: corner,
+                                                    originalRect: layer.rect)
+                    liveDragRect = vr; needsDisplay = true
+                    notifySelection(.none)   // image layers have no tool of their own
+                    return true
+                }
+                if vr.standardized.contains(loc) {
+                    clearAllSelections()
+                    selectedImageLayerID = layer.id
+                    dragState = .movingImageLayerWhole(id: layer.id, origRect: layer.rect, lastLoc: loc)
+                    liveDragRect = vr; dragAnchor = loc; needsDisplay = true
+                    notifySelection(.none)
+                    return true
+                }
             }
         }
         return false
@@ -1102,6 +1178,7 @@ class AnnotationOverlay: NSView {
         selectedHighlightID = nil
         selectedSpotlightID = nil
         selectedStepID      = nil
+        selectedImageLayerID = nil
     }
 
     /// Call after setting a new selection to notify the window controller.
@@ -1378,10 +1455,46 @@ class AnnotationOverlay: NSView {
             let newCenter = CGPoint(x: origCenter.x + totalDX, y: origCenter.y + totalDY)
             dragState = .movingStep(id: id, origCenter: origCenter, currentCenter: newCenter)
 
+        case .movingImageLayerWhole(_, let origRect, _):
+            // Not clamped: a layer may be dragged partly off the image.
+            let orig = viewRect(for: origRect)
+            liveDragRect = orig.offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
+
+        case .resizingImageLayer(_, let corner, let originalRect):
+            // Aspect ratio is locked by default; hold Shift for a free resize.
+            liveDragRect = shiftDown
+                ? resizedViewRect(originalRect: originalRect, corner: corner,
+                                  currentLoc: clamped, shift: false)
+                : aspectResizedViewRect(originalRect: originalRect, corner: corner,
+                                        currentLoc: clamped)
+
         case .none:
             break
         }
         needsDisplay = true
+    }
+
+    /// Resize from a corner while preserving the original rect's aspect ratio.
+    /// The opposite corner stays anchored.
+    private func aspectResizedViewRect(originalRect: CGRect, corner: ResizeCorner,
+                                       currentLoc: CGPoint) -> CGRect {
+        let orig = viewRect(for: originalRect).standardized
+        guard orig.width > 0, orig.height > 0 else { return orig }
+        let anchor: CGPoint
+        let dirX: CGFloat, dirY: CGFloat
+        switch corner {
+        case .bottomLeft:  anchor = CGPoint(x: orig.maxX, y: orig.maxY); dirX = -1; dirY = -1
+        case .bottomRight: anchor = CGPoint(x: orig.minX, y: orig.maxY); dirX =  1; dirY = -1
+        case .topLeft:     anchor = CGPoint(x: orig.maxX, y: orig.minY); dirX = -1; dirY =  1
+        case .topRight:    anchor = CGPoint(x: orig.minX, y: orig.minY); dirX =  1; dirY =  1
+        }
+        let sx = max(0, (currentLoc.x - anchor.x) * dirX) / orig.width
+        let sy = max(0, (currentLoc.y - anchor.y) * dirY) / orig.height
+        let scale = max(max(sx, sy), 8 / min(orig.width, orig.height))  // ≥ 8pt on the short side
+        let w = orig.width * scale, h = orig.height * scale
+        return CGRect(x: dirX > 0 ? anchor.x : anchor.x - w,
+                      y: dirY > 0 ? anchor.y : anchor.y - h,
+                      width: w, height: h)
     }
 
     /// Compute the new view-space rect while resizing a corner handle.
@@ -1588,6 +1701,11 @@ class AnnotationOverlay: NSView {
             let newCenter = CGPoint(x: origCenter.x + totalDX, y: origCenter.y + totalDY)
             document?.updateStepBadge(id: id, center: newCenter)
 
+        case .movingImageLayerWhole(let id, _, _), .resizingImageLayer(let id, _, _):
+            if let lr = liveDragRect {
+                document?.updateImageLayer(id: id, rect: viewRectToNorm(lr.standardized))
+            }
+
         case .none:
             break
         }
@@ -1616,6 +1734,7 @@ class AnnotationOverlay: NSView {
             selectedArrowID = nil; selectedTextID = nil
             selectedShapeID = nil; selectedBlurID = nil; selectedHighlightID = nil
             selectedSpotlightID = nil; selectedStepID = nil
+            selectedImageLayerID = nil
             needsDisplay = true; return
         }
         super.keyDown(with: event)
@@ -1629,6 +1748,7 @@ class AnnotationOverlay: NSView {
         if let id = selectedHighlightID { document?.removeHighlight(id: id);      selectedHighlightID = nil }
         if let id = selectedSpotlightID { document?.removeSpotlight(id: id);      selectedSpotlightID = nil }
         if let id = selectedStepID      { document?.removeStepBadge(id: id);      selectedStepID  = nil }
+        if let id = selectedImageLayerID { document?.removeImageLayer(id: id);    selectedImageLayerID = nil }
         needsDisplay = true
     }
 
@@ -1637,6 +1757,19 @@ class AnnotationOverlay: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let loc = convert(event.locationInWindow, from: nil)
         let menu = NSMenu()
+
+        // Image layer hit? (topmost first)
+        for layer in imageLayers.sorted(by: { $0.zOrder > $1.zOrder }) {
+            if viewRect(for: layer.rect).standardized.contains(loc) {
+                clearAllSelections()
+                selectedImageLayerID = layer.id; needsDisplay = true
+                let del = NSMenuItem(title: "Delete Image Layer", action: #selector(deleteSelectedItem(_:)),
+                                     keyEquivalent: "")
+                del.target = self; menu.addItem(del)
+                addArrangeItems(to: menu)
+                return menu
+            }
+        }
 
         // Arrow hit?
         if let id = hitArrowBody(at: loc) ?? hitArrowTail(at: loc) {
@@ -1727,6 +1860,7 @@ class AnnotationOverlay: NSView {
         let copy = NSMenuItem(title: "Copy Image", action: #selector(copyImageAction(_:)),
                               keyEquivalent: "")
         copy.target = self; menu.addItem(copy)
+        menu.addItem(NSMenuItem(title: "Paste as Layer", action: Selector(("paste:")), keyEquivalent: ""))
         return menu
     }
 
@@ -1743,6 +1877,7 @@ class AnnotationOverlay: NSView {
     private func selectedAnnotationID() -> UUID? {
         selectedArrowID ?? selectedTextID ?? selectedShapeID
             ?? selectedBlurID ?? selectedHighlightID ?? selectedSpotlightID ?? selectedStepID
+            ?? selectedImageLayerID
     }
 
     private func addArrangeItems(to menu: NSMenu) {
@@ -1844,6 +1979,15 @@ class AnnotationOverlay: NSView {
         needsDisplay = true
     }
 
+    // MARK: - Image layers (called by EditorWindowController)
+
+    /// Selects the given image layer (e.g. right after it was pasted).
+    func selectImageLayer(id: UUID) {
+        clearAllSelections()
+        selectedImageLayerID = id
+        needsDisplay = true
+    }
+
     // MARK: - updateSelected* (called by EditorWindowController sidebar actions)
 
     /// Update the currently selected arrow's weight and/or color.
@@ -1929,6 +2073,11 @@ fileprivate extension AnnotationOverlay.DragState {
     func isMovingOrResizingSpotlight(id: UUID) -> Bool {
         if case .movingSpotlightWhole(let sid, _, _) = self { return sid == id }
         if case .resizingSpotlight(let sid, _, _) = self { return sid == id }
+        return false
+    }
+    func isMovingOrResizingImageLayer(id: UUID) -> Bool {
+        if case .movingImageLayerWhole(let lid, _, _) = self { return lid == id }
+        if case .resizingImageLayer(let lid, _, _) = self { return lid == id }
         return false
     }
     func isMovingStep(id: UUID) -> Bool {

@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 // MARK: - Codable wrappers for AppKit / CoreGraphics types
 
@@ -172,6 +174,27 @@ struct CodableStepBadge: Codable {
     }
 }
 
+/// Image layers store their bitmap as PNG data, which JSONEncoder writes as base64.
+struct CodableImageLayer: Codable {
+    let id: UUID; let zOrder: Int
+    let rect: CodableRect
+    let png: Data
+    init?(_ l: ImageLayer) {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+                data as CFMutableData, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(dest, l.image, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        id = l.id; zOrder = l.zOrder; rect = CodableRect(l.rect); png = data as Data
+    }
+    var imageLayer: ImageLayer? {
+        guard let src = CGImageSourceCreateWithData(png as CFData, nil),
+              let cg  = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        return ImageLayer(id: id, zOrder: zOrder, rect: rect.cgRect, image: cg)
+    }
+}
+
 // MARK: - Root document data structure
 
 struct GrabbitDocumentData: Codable {
@@ -219,6 +242,8 @@ struct GrabbitDocumentData: Codable {
     var spotlights: [CodableSpotlight]
     var stepBadges: [CodableStepBadge]
     var zOrderCounter: Int
+    // Optional so sidecars written before image layers existed still decode.
+    var imageLayers: [CodableImageLayer]? = nil
 }
 
 // MARK: - GrabbitDocument encode
@@ -261,7 +286,8 @@ extension GrabbitDocument {
             highlights: highlights.map(CodableHighlight.init),
             spotlights: spotlights.map(CodableSpotlight.init),
             stepBadges: stepBadges.map(CodableStepBadge.init),
-            zOrderCounter: zOrderCounter
+            zOrderCounter: zOrderCounter,
+            imageLayers: imageLayers.compactMap(CodableImageLayer.init)
         )
     }
 }

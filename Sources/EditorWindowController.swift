@@ -868,10 +868,36 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         syncToolbarState(to: .none)
     }
 
-    // MARK: - Edit menu
+    // MARK: - Edit menu (copy / paste as layer)
 
     /// Edit › Copy (⌘C): copies the whole rendered image.
     @objc func copy(_ sender: Any?) { copyToClipboard() }
+
+    /// Edit › Paste (⌘V): adds the pasteboard image as a new, selected image layer.
+    @objc func paste(_ sender: Any?) {
+        guard grabbitDocument.hasImage else { NSSound.beep(); return }
+        annotationOverlay.finalizeEditing()
+        let pb = NSPasteboard.general
+        let baseSize = grabbitDocument.displayedBaseImage.size
+        guard baseSize.width > 0, baseSize.height > 0,
+              let ns = NSImage(pasteboard: pb),
+              let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { NSSound.beep(); return }
+        // 1 image pixel = 1 base pixel, scaled down (keeping aspect) if it
+        // wouldn't fit, then centred.
+        var w = CGFloat(cg.width) / baseSize.width
+        var h = CGFloat(cg.height) / baseSize.height
+        let fit = min(1, 0.9 / max(w, h))
+        w *= fit; h *= fit
+        addImageLayer(cg, rect: CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h))
+    }
+
+    private func addImageLayer(_ image: CGImage, rect: CGRect) {
+        let layer = ImageLayer(zOrder: grabbitDocument.nextZOrder(), rect: rect, image: image)
+        grabbitDocument.addImageLayer(layer)
+        annotationOverlay.selectImageLayer(id: layer.id)
+        window?.makeFirstResponder(annotationOverlay)
+    }
 
     // MARK: - OCR tool
 
@@ -1863,6 +1889,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         switch menuItem.action {
         case #selector(copy(_:)):
             return grabbitDocument.hasImage
+        case #selector(paste(_:)):
+            return grabbitDocument.hasImage
+                && NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil)
         default:
             return true
         }

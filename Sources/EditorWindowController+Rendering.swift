@@ -221,10 +221,27 @@ extension GrabbitDocument {
             })
         }
 
+        for layer in imageLayers {
+            items.append(Item(z: layer.zOrder) { size in
+                guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+                ctx.saveGState()
+                ctx.interpolationQuality = .high
+                ctx.draw(layer.image, in: pixelRect(layer.rect, size))
+                ctx.restoreGState()
+            })
+        }
+
         guard !items.isEmpty else { return base }
         return drawOverBase(base) { size in
             for item in items.sorted(by: { $0.z < $1.z }) { item.draw(size) }
         }
+    }
+
+    /// The base image exactly as the editor displays it underneath the
+    /// annotations (i.e. with the border, when enabled). Normalized annotation
+    /// coordinates are relative to this image.
+    var displayedBaseImage: NSImage {
+        (borderEnabled && borderWeight > 0) ? withBorder(currentImage) : currentImage
     }
 
     /// `image` as a CGImage of exactly image.size pixels (ignores DPI metadata).

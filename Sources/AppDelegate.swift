@@ -62,6 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Copy",  action: Selector(("copy:")),  keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: Selector(("paste:")), keyEquivalent: "v")
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 

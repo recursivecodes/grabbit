@@ -80,6 +80,7 @@ class GrabbitDocument: NSDocument {
     private(set) var highlights:      [Highlight]      = []
     private(set) var spotlights:      [Spotlight]      = []
     private(set) var stepBadges:      [StepBadge]      = []
+    private(set) var imageLayers:     [ImageLayer]     = []
 
     // Z-order counter — only ever incremented, never decremented.
     var zOrderCounter: Int = 0
@@ -222,7 +223,7 @@ class GrabbitDocument: NSDocument {
         // Clear any stale annotations from a previous load.
         arrows.removeAll(); textAnnotations.removeAll()
         shapes.removeAll(); blurRegions.removeAll(); highlights.removeAll()
-        spotlights.removeAll(); stepBadges.removeAll()
+        spotlights.removeAll(); stepBadges.removeAll(); imageLayers.removeAll()
         baseImageModified = false
     }
 
@@ -334,6 +335,7 @@ class GrabbitDocument: NSDocument {
         let prevHighlights  = highlights
         let prevSpotlights  = spotlights
         let prevSteps       = stepBadges
+        let prevLayers      = imageLayers
         let prevZOrder      = zOrderCounter
 
         undoManager?.registerUndo(withTarget: self) { doc in
@@ -342,7 +344,7 @@ class GrabbitDocument: NSDocument {
                 arrows: prevArrows, texts: prevTexts,
                 shapes: prevShapes, blurs: prevBlurs,
                 highlights: prevHighlights, spotlights: prevSpotlights,
-                steps: prevSteps, zOrder: prevZOrder
+                steps: prevSteps, layers: prevLayers, zOrder: prevZOrder
             )
         }
         undoManager?.setActionName("Load Image")
@@ -351,7 +353,7 @@ class GrabbitDocument: NSDocument {
         hasImage     = true
         arrows.removeAll(); textAnnotations.removeAll()
         shapes.removeAll(); blurRegions.removeAll(); highlights.removeAll()
-        spotlights.removeAll(); stepBadges.removeAll()
+        spotlights.removeAll(); stepBadges.removeAll(); imageLayers.removeAll()
         zOrderCounter = 0
         updateChangeCount(.changeDone)
         onImageChanged?()
@@ -362,7 +364,7 @@ class GrabbitDocument: NSDocument {
                                   arrows: [Arrow], texts: [TextAnnotation],
                                   shapes: [Shape], blurs: [BlurRegion],
                                   highlights: [Highlight], spotlights: [Spotlight],
-                                  steps: [StepBadge], zOrder: Int) {
+                                  steps: [StepBadge], layers: [ImageLayer], zOrder: Int) {
         let prevImage      = currentImage
         let prevHasImage   = self.hasImage
         let prevArrows     = self.arrows
@@ -372,6 +374,7 @@ class GrabbitDocument: NSDocument {
         let prevHighlights = self.highlights
         let prevSpotlights = self.spotlights
         let prevSteps      = stepBadges
+        let prevLayers     = imageLayers
         let prevZOrder     = zOrderCounter
 
         undoManager?.registerUndo(withTarget: self) { doc in
@@ -380,7 +383,7 @@ class GrabbitDocument: NSDocument {
                 arrows: prevArrows, texts: prevTexts,
                 shapes: prevShapes, blurs: prevBlurs,
                 highlights: prevHighlights, spotlights: prevSpotlights,
-                steps: prevSteps, zOrder: prevZOrder
+                steps: prevSteps, layers: prevLayers, zOrder: prevZOrder
             )
         }
 
@@ -393,6 +396,7 @@ class GrabbitDocument: NSDocument {
         self.highlights   = highlights
         self.spotlights   = spotlights
         self.stepBadges   = steps
+        imageLayers       = layers
         zOrderCounter     = zOrder
         updateChangeCount(.changeDone)
         onImageChanged?()
@@ -754,6 +758,40 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    func addImageLayer(_ layer: ImageLayer) {
+        undoManager?.registerUndo(withTarget: self) { [id = layer.id] doc in
+            doc.removeImageLayer(id: id)
+        }
+        undoManager?.setActionName("Paste Layer")
+        imageLayers.append(layer)
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
+    func removeImageLayer(id: UUID) {
+        guard let idx = imageLayers.firstIndex(where: { $0.id == id }) else { return }
+        let layer = imageLayers[idx]
+        undoManager?.registerUndo(withTarget: self) { doc in
+            doc.addImageLayer(layer)
+        }
+        undoManager?.setActionName("Delete Layer")
+        imageLayers.remove(at: idx)
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
+    func updateImageLayer(id: UUID, rect: CGRect) {
+        guard let idx = imageLayers.firstIndex(where: { $0.id == id }) else { return }
+        let prev = imageLayers[idx].rect
+        undoManager?.registerUndo(withTarget: self) { doc in
+            doc.updateImageLayer(id: id, rect: prev)
+        }
+        undoManager?.setActionName("Move Layer")
+        imageLayers[idx].rect = rect
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
     // MARK: - Z-order mutations (undoable)
 
     func setZOrders(_ pairs: [(id: UUID, z: Int)]) {
@@ -779,6 +817,7 @@ class GrabbitDocument: NSDocument {
         highlights.forEach      { all.append(($0.id, $0.zOrder)) }
         spotlights.forEach      { all.append(($0.id, $0.zOrder)) }
         stepBadges.forEach      { all.append(($0.id, $0.zOrder)) }
+        imageLayers.forEach     { all.append(($0.id, $0.zOrder)) }
         return all.sorted { $0.1 < $1.1 }
     }
 
@@ -790,6 +829,7 @@ class GrabbitDocument: NSDocument {
         if let i = highlights.firstIndex(where: { $0.id == id })      { highlights[i].zOrder = z }
         if let i = spotlights.firstIndex(where: { $0.id == id })      { spotlights[i].zOrder = z }
         if let i = stepBadges.firstIndex(where: { $0.id == id })      { stepBadges[i].zOrder = z }
+        if let i = imageLayers.firstIndex(where: { $0.id == id })     { imageLayers[i].zOrder = z }
     }
 
     // MARK: - Preferences persistence
@@ -858,6 +898,7 @@ class GrabbitDocument: NSDocument {
         highlights      = data.highlights.map      { $0.highlight }
         spotlights      = data.spotlights.map      { $0.spotlight }
         stepBadges      = data.stepBadges.map      { $0.stepBadge }
+        imageLayers     = (data.imageLayers ?? []).compactMap { $0.imageLayer }
         zOrderCounter   = data.zOrderCounter
 
         isDirty = false
