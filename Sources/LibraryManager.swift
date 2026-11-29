@@ -49,6 +49,13 @@ class LibraryManager {
         return writePNG(image, to: url) ? url : nil
     }
 
+    /// Replaces an existing library image's pixels (e.g. after a crop or resize).
+    /// Thread-safe.
+    @discardableResult
+    func overwriteImage(_ cgImage: CGImage, at url: URL) -> Bool {
+        writePNGFromCG(cgImage, to: url)
+    }
+
     /// Thread-safe variant: writes a CGImage directly without any NSImage drawing.
     /// CGImage is immutable and safe to pass across threads.
     func saveCaptureCG(_ cgImage: CGImage) -> URL? {

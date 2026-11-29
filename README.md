@@ -143,6 +143,8 @@ Select a tool from the toolbar at the top of the editor:
 
 Click any annotation while no tool is active to select it — the correct tool activates automatically. Select any annotation and press **Delete** or **Backspace** to remove it. Right-click for a context menu including layer arrangement (Bring to Front, Bring Forward, Send Backward, Send to Back).
 
+Crop and resize change the screenshot itself; saving writes that change back to the library image.
+
 ### Adjusting effects
 
 The sidebar on the right has two tabs:

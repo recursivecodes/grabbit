@@ -130,7 +130,8 @@ extension EditorWindowController {
     // MARK: - Stash (lazy save on switch / Cmd+S)
     //
     // Writes the annotation sidecar (.grabbit JSON) for the current entry.
-    // The base PNG is never modified — it always holds the original screenshot.
+    // The base PNG is rewritten only when the base image itself changed (e.g.
+    // crop or resize) — otherwise it keeps holding the original screenshot.
     // The thumbnail cell is updated in memory from the rendered composite.
 
     func stashCurrentEntry() {
@@ -150,8 +151,13 @@ extension EditorWindowController {
         let renderedCG  = rendered.cgImage(forProposedRect: nil, context: nil, hints: nil)
         let renderedSize = rendered.size
         let docData     = doc.encodeAnnotations()
+        let newBaseCG: CGImage? = doc.baseImageModified ? doc.pixelExactCGImage(doc.currentImage) : nil
+        if newBaseCG != nil { doc.baseImageModified = false }
 
         DispatchQueue.global(qos: .background).async { [weak self] in
+            if let newBaseCG {
+                LibraryManager.shared.overwriteImage(newBaseCG, at: entry.libraryURL)
+            }
             LibraryManager.shared.updateSidecar(for: entry.libraryURL, data: docData)
             let thumb = renderedCG.map {
                 LibraryManager.shared.makeThumbnailCG($0, originalSize: renderedSize)

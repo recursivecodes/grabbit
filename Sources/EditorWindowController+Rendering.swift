@@ -227,6 +227,18 @@ extension GrabbitDocument {
         }
     }
 
+    /// `image` as a CGImage of exactly image.size pixels (ignores DPI metadata).
+    func pixelExactCGImage(_ image: NSImage) -> CGImage? {
+        let w = Int(image.size.width), h = Int(image.size.height)
+        guard w > 0, h > 0, let ctx = makeBitmapContext(width: w, height: h) else { return nil }
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        image.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
+    }
+
     func withBorder(_ base: NSImage) -> NSImage {
         let bw = borderWeight
         let outW = Int(base.size.width  + bw * 2)

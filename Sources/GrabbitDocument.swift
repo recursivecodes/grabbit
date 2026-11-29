@@ -28,7 +28,14 @@ class GrabbitDocument: NSDocument {
     // MARK: - Model state
 
     /// The base image (after any crops). Starts as the captured/opened image.
-    private(set) var currentImage: NSImage
+    private(set) var currentImage: NSImage {
+        didSet { baseImageModified = true }
+    }
+
+    /// True when `currentImage` has changed (e.g. a crop or resize, or undoing
+    /// one) since it was loaded or last written back to the library, so the
+    /// library knows to rewrite the base PNG on the next save. Not set by init.
+    var baseImageModified = false
 
     /// True when the editor was opened with no image (empty state).
     private(set) var hasImage: Bool
@@ -216,6 +223,7 @@ class GrabbitDocument: NSDocument {
         arrows.removeAll(); textAnnotations.removeAll()
         shapes.removeAll(); blurRegions.removeAll(); highlights.removeAll()
         spotlights.removeAll(); stepBadges.removeAll()
+        baseImageModified = false
     }
 
     // MARK: Write — saving the rendered flat image

@@ -1642,8 +1642,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         }
     }
 
-    /// Saves annotations to the .grabbit sidecar (Cmd+S).
-    /// The base PNG is never modified; to export a flat image use Export… (Cmd+Shift+S).
+    /// Saves annotations to the .grabbit sidecar (Cmd+S). The base PNG is only
+    /// rewritten when the image itself changed (e.g. crop or resize); to export
+    /// a flat image use Export… (Cmd+Shift+S).
     @objc func save(_ sender: Any?) {
         annotationOverlay.finalizeEditing()
         stashCurrentEntry()
