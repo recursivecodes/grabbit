@@ -42,6 +42,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var cropToolButton:   NSButton!
     private var resizeToolButton: NSButton!
     private var ocrToolButton:    NSButton!
+    private var selectToolButton: NSButton!
+    /// The most recent region copy, so ⌘V can paste it at its original position
+    /// (offset slightly) and without a PNG round-trip through the pasteboard.
+    private var lastRegionCopy: (image: CGImage, rect: CGRect, changeCount: Int)?
     var cropOverlay:              CropOverlayView!
     private var placeholderLabel: NSTextField!
 
@@ -209,6 +213,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let cropBtn       = makeToolButton("Crop")
         let resizeBtn     = makeToolButton("Resize")
         let ocrBtn        = makeToolButton("Extract Text")
+        let selectBtn     = makeToolButton("Selection")
         let blurBtn       = makeToolButton("Blur")
         let highlightBtn  = makeToolButton("Highlight")
         let spotlightBtn  = makeToolButton("Spotlight")
@@ -216,12 +221,13 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropBtn.toolTip       = "Crop image"
         resizeBtn.toolTip     = "Resize image"
         ocrBtn.toolTip        = "Drag a region to extract text (OCR)"
+        selectBtn.toolTip     = "Click an item to select it; drag empty space (or ⌥-drag anywhere) to select an area — ⌘C copies it, ⌘V pastes as a layer, ⌘J copies to a new layer"
         blurBtn.toolTip       = "Blur / pixelate a region"
         highlightBtn.toolTip  = "Highlight a region"
         spotlightBtn.toolTip  = "Spotlight a region (dims surrounding area)"
         stepBtn.toolTip       = "Place numbered step badges (click to place, auto-numbered)"
 
-        let toolsStack = NSStackView(views: [cropBtn, resizeBtn, ocrBtn, arrowBtn, textBtn, shapeBtn, blurBtn, highlightBtn, spotlightBtn, stepBtn])
+        let toolsStack = NSStackView(views: [cropBtn, resizeBtn, ocrBtn, selectBtn, arrowBtn, textBtn, shapeBtn, blurBtn, highlightBtn, spotlightBtn, stepBtn])
         toolsStack.orientation = .horizontal
         toolsStack.spacing = 6
         toolsStack.translatesAutoresizingMaskIntoConstraints = false
@@ -495,6 +501,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         spotlightToolButton = spotlightBtn; stepToolButton = stepBtn
         zoomScroll = zs;  zoomLabel = zl
         cropToolButton = cropBtn;  resizeToolButton = resizeBtn;  ocrToolButton = ocrBtn;  cropOverlay = co
+        selectToolButton = selectBtn
         borderToggle = bToggle;              shadowToggle = sToggle
         borderWeightSlider = bwSlider;       borderWeightLabel = bwLabel;  borderColorWell = bcWell
         shadowXSlider = sxSlider;            shadowXLabel = sxLabel
@@ -544,6 +551,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropBtn.target      = self; cropBtn.action      = #selector(toggleCropTool(_:))
         resizeBtn.target    = self; resizeBtn.action    = #selector(resizeToolClicked(_:))
         ocrBtn.target       = self; ocrBtn.action       = #selector(toggleOCRTool(_:))
+        selectBtn.target    = self; selectBtn.action    = #selector(toggleSelectTool(_:))
         blurBtn.target      = self; blurBtn.action      = #selector(toggleBlurTool(_:))
         highlightBtn.target  = self; highlightBtn.action  = #selector(toggleHighlightTool(_:))
         spotlightBtn.target  = self; spotlightBtn.action  = #selector(toggleSpotlightTool(_:))
@@ -619,7 +627,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.imageProvider = { [weak self] in
             self?.grabbitDocument.currentImage
         }
-        annotationOverlay.onCopy = { [weak self] in self?.copyToClipboard() }
+        annotationOverlay.onCopy = { [weak self] in self?.copyToClipboard(region: false) }
         annotationOverlay.onActivateTool = { [weak self] tool in
             guard let self else { return }
             self.syncToolbarState(to: tool)
@@ -632,6 +640,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             case .ocr:       self.annotationOverlay.activeTool = .ocr
             case .spotlight: self.annotationOverlay.activeTool = .spotlight
             case .step:      self.annotationOverlay.activeTool = .step
+            case .select:    self.annotationOverlay.activeTool = .select
             case .none:      self.annotationOverlay.activeTool = .none
             }
             self.window?.makeFirstResponder(self.annotationOverlay)
@@ -848,6 +857,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         ocrToolButton.state       = tool == .ocr       ? .on : .off
         spotlightToolButton.state = tool == .spotlight ? .on : .off
         stepToolButton.state      = tool == .step      ? .on : .off
+        selectToolButton.state    = tool == .select    ? .on : .off
         switch tool {
         case .arrow:     toolMode = .arrow
         case .text:      toolMode = .text
@@ -857,6 +867,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         case .ocr:       toolMode = .ocr
         case .spotlight: toolMode = .spotlight
         case .step:      toolMode = .step
+        case .select:    toolMode = .select
         case .none:      toolMode = .none
         }
         sidebar.setToolMode(toolMode)
@@ -868,9 +879,25 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         syncToolbarState(to: .none)
     }
 
-    // MARK: - Edit menu (copy / paste as layer)
+    // MARK: - Select tool (region copy / paste as layer)
 
-    /// Edit › Copy (⌘C): copies the whole rendered image.
+    @objc private func toggleSelectTool(_ sender: NSButton) {
+        if sender.state == .on {
+            activateSelectMode()
+        } else {
+            syncToolbarState(to: .none)
+            annotationOverlay.activeTool = .none
+        }
+    }
+
+    private func activateSelectMode() {
+        syncToolbarState(to: .select)
+        annotationOverlay.activeTool = .select
+        window?.makeFirstResponder(annotationOverlay)
+    }
+
+    /// Edit › Copy (⌘C): copies the selected region of the base screenshot when
+    /// there is one, otherwise the whole rendered image.
     @objc func copy(_ sender: Any?) { copyToClipboard() }
 
     /// Edit › Paste (⌘V): adds the pasteboard image as a new, selected image layer.
@@ -879,20 +906,44 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.finalizeEditing()
         let pb = NSPasteboard.general
         let baseSize = grabbitDocument.displayedBaseImage.size
-        guard baseSize.width > 0, baseSize.height > 0,
-              let ns = NSImage(pasteboard: pb),
-              let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        else { NSSound.beep(); return }
-        // 1 image pixel = 1 base pixel, scaled down (keeping aspect) if it
-        // wouldn't fit, then centred.
-        var w = CGFloat(cg.width) / baseSize.width
-        var h = CGFloat(cg.height) / baseSize.height
-        let fit = min(1, 0.9 / max(w, h))
-        w *= fit; h *= fit
-        addImageLayer(cg, rect: CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h))
+        guard baseSize.width > 0, baseSize.height > 0 else { return }
+
+        let image: CGImage
+        let rect: CGRect
+        if let last = lastRegionCopy, last.changeCount == pb.changeCount {
+            // Our own copy: paste near where it came from, nudged so it's visible.
+            image = last.image
+            let nudge = CGSize(width: 12 / max(1, annotationOverlay.imageDisplayRect.width),
+                               height: 12 / max(1, annotationOverlay.imageDisplayRect.height))
+            rect = CGRect(x: min(last.rect.minX + nudge.width,  max(0, 1 - last.rect.width)),
+                          y: max(last.rect.minY - nudge.height, 0),
+                          width: last.rect.width, height: last.rect.height)
+        } else {
+            guard let ns = NSImage(pasteboard: pb),
+                  let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            else { NSSound.beep(); return }
+            image = cg
+            // 1 image pixel = 1 base pixel, scaled down (keeping aspect) if it
+            // wouldn't fit, then centred.
+            var w = CGFloat(cg.width) / baseSize.width
+            var h = CGFloat(cg.height) / baseSize.height
+            let fit = min(1, 0.9 / max(w, h))
+            w *= fit; h *= fit
+            rect = CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
+        }
+        addImageLayer(image, rect: rect)
+    }
+
+    /// Edit › Copy to New Layer (⌘J): duplicates the selected region in place as
+    /// a movable image layer, without touching the clipboard.
+    @objc func copySelectionToLayer(_ sender: Any?) {
+        guard let sel = annotationOverlay.selectionRect,
+              let image = grabbitDocument.basePixels(in: sel) else { NSSound.beep(); return }
+        addImageLayer(image, rect: sel)
     }
 
     private func addImageLayer(_ image: CGImage, rect: CGRect) {
+        if annotationOverlay.activeTool != .select { activateSelectMode() }
         let layer = ImageLayer(zOrder: grabbitDocument.nextZOrder(), rect: rect, image: image)
         grabbitDocument.addImageLayer(layer)
         annotationOverlay.selectImageLayer(id: layer.id)
@@ -1632,6 +1683,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         ocrToolButton.state       = .off
         spotlightToolButton.state = .off
         stepToolButton.state      = .off
+        selectToolButton.state    = .off
         cropToolButton.state      = .off
         toolMode                  = .none
         sidebar.setToolMode(.none)
@@ -1677,10 +1729,20 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.updateChangeCount(.changeCleared)
     }
 
-    private func copyToClipboard() {
+    /// Copies the selected screenshot region when there is one (and `region`
+    /// is true), otherwise the whole rendered image.
+    private func copyToClipboard(region: Bool = true) {
         annotationOverlay.finalizeEditing()
-        let displayWidth = captureView.bounds.width
         let pb = NSPasteboard.general
+        if region, let sel = annotationOverlay.selectionRect {
+            guard let region = grabbitDocument.basePixels(in: sel) else { NSSound.beep(); return }
+            pb.clearContents()
+            pb.writeObjects([NSImage(cgImage: region,
+                                     size: NSSize(width: region.width, height: region.height))])
+            lastRegionCopy = (region, sel, pb.changeCount)
+            return
+        }
+        let displayWidth = captureView.bounds.width
         pb.clearContents()
         pb.writeObjects([grabbitDocument.rendered(displayWidth: displayWidth)])
     }
@@ -1727,6 +1789,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropToolButton.isEnabled      = false
         resizeToolButton.isEnabled    = false
         ocrToolButton.isEnabled       = false
+        selectToolButton.isEnabled    = false
     }
 
     /// Shows a "multiple selected" message in the editor area when several
@@ -1749,6 +1812,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropToolButton.isEnabled      = false
         resizeToolButton.isEnabled    = false
         ocrToolButton.isEnabled       = false
+        selectToolButton.isEnabled    = false
     }
 
     func applyActiveState() {
@@ -1764,6 +1828,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropToolButton.isEnabled      = true
         resizeToolButton.isEnabled    = true
         ocrToolButton.isEnabled       = true
+        selectToolButton.isEnabled    = true
     }
 
     /// Replace the current image (used by "Open…" and "New from Clipboard").
@@ -1874,6 +1939,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     @objc func activateHighlightTool(_ sender: Any?) { guard highlightToolButton.isEnabled else { return }; highlightToolButton.performClick(nil) }
     @objc func activateSpotlightTool(_ sender: Any?) { guard spotlightToolButton.isEnabled else { return }; spotlightToolButton.performClick(nil) }
     @objc func activateStepTool(_ sender: Any?)      { guard stepToolButton.isEnabled      else { return }; stepToolButton.performClick(nil) }
+    @objc func activateSelectTool(_ sender: Any?)    { guard selectToolButton.isEnabled    else { return }; selectToolButton.performClick(nil) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let toolSelectors: [Selector] = [
@@ -1882,6 +1948,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             #selector(activateTextTool(_:)),   #selector(activateShapeTool(_:)),
             #selector(activateBlurTool(_:)),   #selector(activateHighlightTool(_:)),
             #selector(activateSpotlightTool(_:)), #selector(activateStepTool(_:)),
+            #selector(activateSelectTool(_:)),
         ]
         if let action = menuItem.action, toolSelectors.contains(action) {
             return grabbitDocument.hasImage
@@ -1892,6 +1959,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         case #selector(paste(_:)):
             return grabbitDocument.hasImage
                 && NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil)
+        case #selector(copySelectionToLayer(_:)):
+            return grabbitDocument.hasImage && annotationOverlay.selectionRect != nil
         default:
             return true
         }
@@ -1930,6 +1999,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         if matches(toolShortcuts.highlight), highlightToolButton.isEnabled { highlightToolButton.performClick(nil); return true }
         if matches(toolShortcuts.spotlight), spotlightToolButton.isEnabled { spotlightToolButton.performClick(nil); return true }
         if matches(toolShortcuts.step),      stepToolButton.isEnabled      { stepToolButton.performClick(nil);      return true }
+        if matches(toolShortcuts.select),    selectToolButton.isEnabled    { selectToolButton.performClick(nil);    return true }
         return false
     }
 

@@ -237,11 +237,30 @@ extension GrabbitDocument {
         }
     }
 
+    // MARK: - Region copy
+
     /// The base image exactly as the editor displays it underneath the
     /// annotations (i.e. with the border, when enabled). Normalized annotation
     /// coordinates are relative to this image.
     var displayedBaseImage: NSImage {
         (borderEnabled && borderWeight > 0) ? withBorder(currentImage) : currentImage
+    }
+
+    /// Pixels of the un-annotated base image inside `normRect` (normalized,
+    /// y=0 at bottom). Returns nil for an empty or out-of-bounds rect.
+    func basePixels(in normRect: CGRect) -> CGImage? {
+        let base = displayedBaseImage
+        let w = Int(base.size.width), h = Int(base.size.height)
+        guard let full = pixelExactCGImage(base) else { return nil }
+
+        // CGImage cropping uses a top-left origin; our normalized rects are bottom-left.
+        let r = normRect.standardized
+        let crop = CGRect(x: r.minX * CGFloat(w), y: (1 - r.maxY) * CGFloat(h),
+                          width: r.width * CGFloat(w), height: r.height * CGFloat(h))
+            .integral
+            .intersection(CGRect(x: 0, y: 0, width: w, height: h))
+        guard !crop.isNull, crop.width >= 1, crop.height >= 1 else { return nil }
+        return full.cropping(to: crop)
     }
 
     /// `image` as a CGImage of exactly image.size pixels (ignores DPI metadata).

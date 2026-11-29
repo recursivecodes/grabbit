@@ -9,6 +9,8 @@ class TabbedEditorSidebar: NSView {
     private let effectsStack:     NSStackView
     private let propertiesStack:  NSStackView
     private var noToolView:       NSView!
+    private var selectHelpView:   NSView!
+    private var selectHeaderView: NSView!
     private var arrowPropViews:   [NSView] = []
     private var textPropViews:    [NSView] = []
     private var shapePropViews:   [NSView] = []
@@ -155,6 +157,34 @@ class TabbedEditorSidebar: NSView {
         ])
         propertiesStack.addArrangedSubview(ntBox)
         noToolView = ntBox
+
+        // ── Properties: select tool help ────────────────────────────────────────
+        let selectHelp = NSTextField(wrappingLabelWithString:
+            "Click an annotation or layer to select it.\n\n" +
+            "Drag on empty space — or ⌥-drag anywhere — to select an area of the screenshot (⇧ for a square):\n" +
+            "⌘C  copy the area\n" +
+            "⌘V  paste as a movable layer\n" +
+            "⌘J  copy straight to a new layer\n\n" +
+            "Drag a layer's corners to resize (⇧ to change proportions).")
+        selectHelp.font = NSFont.systemFont(ofSize: 12)
+        selectHelp.textColor = .secondaryLabelColor
+        selectHelp.translatesAutoresizingMaskIntoConstraints = false
+        let shBox = NSView()
+        shBox.translatesAutoresizingMaskIntoConstraints = false
+        shBox.addSubview(selectHelp)
+        NSLayoutConstraint.activate([
+            selectHelp.topAnchor.constraint(equalTo: shBox.topAnchor, constant: 16),
+            selectHelp.bottomAnchor.constraint(equalTo: shBox.bottomAnchor, constant: -16),
+            selectHelp.leadingAnchor.constraint(equalTo: shBox.leadingAnchor, constant: 14),
+            selectHelp.trailingAnchor.constraint(equalTo: shBox.trailingAnchor, constant: -14),
+        ])
+        let selectHeader = makeSectionBox("SELECTION")
+        propertiesStack.addArrangedSubview(selectHeader)
+        propertiesStack.addArrangedSubview(shBox)
+        shBox.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
+        selectHeader.isHidden = true; shBox.isHidden = true
+        selectHeaderView = selectHeader
+        selectHelpView   = shBox
 
         // ── Properties: arrow tool section ──────────────────────────────────────
         let arrowHeader = makeSectionBox("ARROW")
@@ -341,6 +371,8 @@ class TabbedEditorSidebar: NSView {
 
     func setToolMode(_ mode: ToolMode) {
         noToolView.isHidden = mode != .none
+        selectHelpView.isHidden   = mode != .select
+        selectHeaderView.isHidden = mode != .select
         let isArrow      = mode == .arrow
         let isText       = mode == .text
         let isShape      = mode == .shape

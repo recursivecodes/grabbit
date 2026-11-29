@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - Tool
 
-enum AnnotationTool { case none, arrow, text, shape, blur, highlight, ocr, spotlight, step }
+enum AnnotationTool { case none, arrow, text, shape, blur, highlight, ocr, spotlight, step, select }
 
 // MARK: - ShapeType
 
@@ -176,7 +176,7 @@ class AnnotationOverlay: NSView {
             if activeTool != .highlight { selectedHighlightID = nil }
             if activeTool != .spotlight { selectedSpotlightID = nil }
             if activeTool != .step      { selectedStepID = nil }
-            selectedImageLayerID = nil
+            if activeTool != .select    { selectedImageLayerID = nil; selectionRect = nil }
             needsDisplay = true
         }
     }
@@ -205,6 +205,8 @@ class AnnotationOverlay: NSView {
     private var selectedHighlightID:  UUID?
     private var selectedSpotlightID:  UUID?
     private var selectedImageLayerID: UUID?
+    /// The marquee drawn with the Select tool (normalized, y=0 at bottom), or nil.
+    private(set) var selectionRect:   CGRect?
     private var selectedStepID:       UUID? {
         didSet {
             let badge = selectedStepID.flatMap { id in stepBadges.first { $0.id == id } }
@@ -235,6 +237,7 @@ class AnnotationOverlay: NSView {
         case resizingSpotlight(id: UUID, corner: ResizeCorner, originalRect: CGRect)
         case newStep(position: CGPoint)
         case movingStep(id: UUID, origCenter: CGPoint, currentCenter: CGPoint)
+        case newSelection(start: CGPoint, current: CGPoint)
         case movingImageLayerWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
         case resizingImageLayer(id: UUID, corner: ResizeCorner, originalRect: CGRect)
     }
@@ -404,6 +407,13 @@ class AnnotationOverlay: NSView {
         }
 
         items.sorted { $0.zOrder < $1.zOrder }.forEach { $0.draw() }
+
+        // Region selection marquee (Select tool) — drawn above all annotations.
+        if case .newSelection(let s, let c) = dragState {
+            drawSelectionMarquee(CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized)
+        } else if let sel = selectionRect {
+            drawSelectionMarquee(normRectToView(sel).standardized)
+        }
 
         // In-progress new annotations drawn on top.
         if case .newArrow(let s, let c) = dragState {
@@ -716,6 +726,18 @@ class AnnotationOverlay: NSView {
         }
     }
 
+    /// "Marching ants" style marquee: alternating black/white dashes so it stays
+    /// visible on both light and dark screenshots.
+    private func drawSelectionMarquee(_ rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let path = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
+        path.lineWidth = 1
+        NSColor.black.setStroke()
+        path.setLineDash([4, 4], count: 2, phase: 0); path.stroke()
+        NSColor.white.setStroke()
+        path.setLineDash([4, 4], count: 2, phase: 4); path.stroke()
+    }
+
     private func drawOCRRegion(_ rect: CGRect) {
         // Semi-transparent teal fill to distinguish from other tools.
         NSColor.systemTeal.withAlphaComponent(0.15).setFill()
@@ -760,7 +782,7 @@ class AnnotationOverlay: NSView {
         // Base cursor for the active tool — overridden dynamically in mouseMoved.
         let cursor: NSCursor
         switch activeTool {
-        case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step: cursor = .crosshair
+        case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select: cursor = .crosshair
         case .text:  cursor = .iBeam
         case .none:  cursor = .arrow
         }
@@ -783,7 +805,7 @@ class AnnotationOverlay: NSView {
         } else {
             // Restore the tool's default cursor.
             switch activeTool {
-            case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step: NSCursor.crosshair.set()
+            case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select: NSCursor.crosshair.set()
             case .text:  NSCursor.iBeam.set()
             case .none:  NSCursor.arrow.set()
             }
@@ -1153,7 +1175,7 @@ class AnnotationOverlay: NSView {
                     dragState = .resizingImageLayer(id: layer.id, corner: corner,
                                                     originalRect: layer.rect)
                     liveDragRect = vr; needsDisplay = true
-                    notifySelection(.none)   // image layers have no tool of their own
+                    notifySelection(.select)
                     return true
                 }
                 if vr.standardized.contains(loc) {
@@ -1161,7 +1183,7 @@ class AnnotationOverlay: NSView {
                     selectedImageLayerID = layer.id
                     dragState = .movingImageLayerWhole(id: layer.id, origRect: layer.rect, lastLoc: loc)
                     liveDragRect = vr; dragAnchor = loc; needsDisplay = true
-                    notifySelection(.none)
+                    notifySelection(.select)
                     return true
                 }
             }
@@ -1179,11 +1201,13 @@ class AnnotationOverlay: NSView {
         selectedSpotlightID = nil
         selectedStepID      = nil
         selectedImageLayerID = nil
+        selectionRect       = nil
     }
 
     /// Call after setting a new selection to notify the window controller.
+    /// The Selection tool stays active when it's used to pick an annotation.
     private func notifySelection(_ tool: AnnotationTool) {
-        onSelectionChanged?(tool)
+        onSelectionChanged?(activeTool == .select ? .select : tool)
     }
 
     // MARK: - Mouse down
@@ -1191,6 +1215,17 @@ class AnnotationOverlay: NSView {
     override func mouseDown(with event: NSEvent) {
         let loc = convert(event.locationInWindow, from: nil)
         let imgRect = imageDisplayRect
+        let mods = event.modifierFlags
+
+        // ── Selection tool + ⌥: always start a region marquee, even on top of
+        //    an annotation. ────────────────────────────────────────────────────────
+        if activeTool == .select, mods.contains(.option), imgRect.contains(loc) {
+            if editingID != nil { finalizeEditing() }
+            clearAllSelections()
+            dragState = .newSelection(start: loc, current: loc)
+            needsDisplay = true
+            return
+        }
 
         // ── Universal hit-test: clicking any existing annotation always wins,
         //    regardless of which tool is active. ─────────────────────────────────
@@ -1284,6 +1319,13 @@ class AnnotationOverlay: NSView {
             if imgRect.contains(loc) {
                 selectedStepID = nil
                 dragState = .newStep(position: loc)
+                needsDisplay = true
+            }
+
+        // ── Select (region marquee) ───────────────────────────────────────────────
+        case .select:
+            if imgRect.contains(loc) {
+                dragState = .newSelection(start: loc, current: loc)
                 needsDisplay = true
             }
 
@@ -1454,6 +1496,15 @@ class AnnotationOverlay: NSView {
             let totalDY = (loc.y - dragAnchor.y) / r.height
             let newCenter = CGPoint(x: origCenter.x + totalDX, y: origCenter.y + totalDY)
             dragState = .movingStep(id: id, origCenter: origCenter, currentCenter: newCenter)
+
+        case .newSelection(let start, _):
+            var end = clamped
+            if shiftDown {
+                let side = min(abs(end.x - start.x), abs(end.y - start.y))
+                end.x = start.x + (end.x >= start.x ? side : -side)
+                end.y = start.y + (end.y >= start.y ? side : -side)
+            }
+            dragState = .newSelection(start: start, current: end)
 
         case .movingImageLayerWhole(_, let origRect, _):
             // Not clamped: a layer may be dragged partly off the image.
@@ -1701,6 +1752,13 @@ class AnnotationOverlay: NSView {
             let newCenter = CGPoint(x: origCenter.x + totalDX, y: origCenter.y + totalDY)
             document?.updateStepBadge(id: id, center: newCenter)
 
+        case .newSelection(let start, let current):
+            let normRect = viewRectToNorm(
+                CGRect(origin: start,
+                       size: CGSize(width: current.x - start.x,
+                                    height: current.y - start.y)).standardized)
+            selectionRect = (normRect.width > 0.005 && normRect.height > 0.005) ? normRect : nil
+
         case .movingImageLayerWhole(let id, _, _), .resizingImageLayer(let id, _, _):
             if let lr = liveDragRect {
                 document?.updateImageLayer(id: id, rect: viewRectToNorm(lr.standardized))
@@ -1734,7 +1792,7 @@ class AnnotationOverlay: NSView {
             selectedArrowID = nil; selectedTextID = nil
             selectedShapeID = nil; selectedBlurID = nil; selectedHighlightID = nil
             selectedSpotlightID = nil; selectedStepID = nil
-            selectedImageLayerID = nil
+            selectedImageLayerID = nil; selectionRect = nil
             needsDisplay = true; return
         }
         super.keyDown(with: event)
@@ -1758,6 +1816,14 @@ class AnnotationOverlay: NSView {
         let loc = convert(event.locationInWindow, from: nil)
         let menu = NSMenu()
 
+        // Inside the region selection? Offer copy actions for it. Items use a
+        // nil target so they travel the responder chain to the window controller.
+        if let sel = selectionRect, normRectToView(sel).standardized.contains(loc) {
+            menu.addItem(NSMenuItem(title: "Copy Selection", action: Selector(("copy:")), keyEquivalent: ""))
+            menu.addItem(NSMenuItem(title: "Copy Selection to New Layer",
+                                    action: Selector(("copySelectionToLayer:")), keyEquivalent: ""))
+            return menu
+        }
         // Image layer hit? (topmost first)
         for layer in imageLayers.sorted(by: { $0.zOrder > $1.zOrder }) {
             if viewRect(for: layer.rect).standardized.contains(loc) {
@@ -1979,7 +2045,7 @@ class AnnotationOverlay: NSView {
         needsDisplay = true
     }
 
-    // MARK: - Image layers (called by EditorWindowController)
+    // MARK: - Region selection / image layers (called by EditorWindowController)
 
     /// Selects the given image layer (e.g. right after it was pasted).
     func selectImageLayer(id: UUID) {

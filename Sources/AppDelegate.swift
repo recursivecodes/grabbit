@@ -63,6 +63,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Copy",  action: Selector(("copy:")),  keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: Selector(("paste:")), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Copy Selection to New Layer",
+                         action: Selector(("copySelectionToLayer:")), keyEquivalent: "j")
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 
@@ -308,6 +310,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
             addTool("Crop",         action: #selector(EditorWindowController.activateCropTool(_:)),      config: sc.crop),
             addTool("Resize",       action: #selector(EditorWindowController.activateResizeTool(_:)),    config: sc.resize),
             addTool("Extract Text", action: #selector(EditorWindowController.activateOCRTool(_:)),       config: sc.ocr),
+            addTool("Selection",    action: #selector(EditorWindowController.activateSelectTool(_:)),    config: sc.select),
         ]
         menu.addItem(.separator())
         toolMenuItems += [
@@ -325,7 +328,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
 
     private func updateToolMenuKeyEquivalents(_ shortcuts: ToolShortcutsConfig) {
         let configs: [HotkeyConfig] = [
-            shortcuts.crop, shortcuts.resize, shortcuts.ocr,
+            shortcuts.crop, shortcuts.resize, shortcuts.ocr, shortcuts.select,
             shortcuts.arrow, shortcuts.text, shortcuts.shape,
             shortcuts.blur, shortcuts.highlight, shortcuts.spotlight, shortcuts.step,
         ]

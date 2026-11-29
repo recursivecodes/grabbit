@@ -36,6 +36,7 @@ class SettingsWindowController: NSWindowController {
     private var highlightRecorder:  HotkeyRecorderView!
     private var spotlightRecorder:  HotkeyRecorderView!
     private var stepRecorder:       HotkeyRecorderView!
+    private var selectRecorder:     HotkeyRecorderView!
 
     private static var shared: SettingsWindowController?
 
@@ -64,7 +65,7 @@ class SettingsWindowController: NSWindowController {
         self.currentToolShortcuts = toolShortcuts
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 714),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -215,6 +216,10 @@ class SettingsWindowController: NSWindowController {
         let stepLabel = makeRowLabel("Step")
         stepRecorder  = makeRecorder(currentToolShortcuts.step)
         stepRecorder.onConfigChanged = { [weak self] cfg in guard let self else { return }; self.currentToolShortcuts.step = cfg }
+
+        let selectLabel = makeRowLabel("Selection")
+        selectRecorder  = makeRecorder(currentToolShortcuts.select)
+        selectRecorder.onConfigChanged = { [weak self] cfg in guard let self else { return }; self.currentToolShortcuts.select = cfg }
 
         // ── Library separator ────────────────────────────────────────────────────
         let libSep = NSBox()
@@ -420,8 +425,17 @@ class SettingsWindowController: NSWindowController {
             stepRecorder.widthAnchor.constraint(equalToConstant: 120),
             stepRecorder.heightAnchor.constraint(equalToConstant: 26),
 
+            // Select row
+            selectLabel.topAnchor.constraint(equalTo: stepRecorder.bottomAnchor, constant: 8),
+            selectLabel.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 20),
+            selectLabel.widthAnchor.constraint(equalToConstant: 100),
+            selectRecorder.centerYAnchor.constraint(equalTo: selectLabel.centerYAnchor),
+            selectRecorder.leadingAnchor.constraint(equalTo: selectLabel.trailingAnchor, constant: 8),
+            selectRecorder.widthAnchor.constraint(equalToConstant: 120),
+            selectRecorder.heightAnchor.constraint(equalToConstant: 26),
+
             // Library separator
-            libSep.topAnchor.constraint(equalTo: stepRecorder.bottomAnchor, constant: 16),
+            libSep.topAnchor.constraint(equalTo: selectRecorder.bottomAnchor, constant: 16),
             libSep.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 20),
             libSep.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -20),
             libSep.heightAnchor.constraint(equalToConstant: 1),
@@ -473,6 +487,7 @@ class SettingsWindowController: NSWindowController {
         highlightRecorder?.setConfig(currentToolShortcuts.highlight)
         spotlightRecorder?.setConfig(currentToolShortcuts.spotlight)
         stepRecorder?.setConfig(currentToolShortcuts.step)
+        selectRecorder?.setConfig(currentToolShortcuts.select)
         libraryPathField?.stringValue = LibraryManager.shared.libraryPath
         refreshPreview()
     }
