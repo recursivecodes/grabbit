@@ -792,6 +792,41 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    /// Removes any mix of annotations / layers as one undoable action.
+    func removeAnnotations(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        registerFullStateUndo("Delete")
+        removeAll(ids)
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
+    /// Registers an undo that restores the complete current image + annotation
+    /// state — simplest correct inverse for multi-item operations.
+    private func registerFullStateUndo(_ actionName: String) {
+        let image = currentImage, has = hasImage
+        let a = arrows, t = textAnnotations, sh = shapes, b = blurRegions
+        let h = highlights, sp = spotlights, st = stepBadges, l = imageLayers
+        let z = zOrderCounter
+        undoManager?.registerUndo(withTarget: self) { doc in
+            doc.restoreFullState(image: image, hasImage: has, arrows: a, texts: t,
+                                 shapes: sh, blurs: b, highlights: h, spotlights: sp,
+                                 steps: st, layers: l, zOrder: z)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func removeAll(_ ids: Set<UUID>) {
+        arrows.removeAll          { ids.contains($0.id) }
+        textAnnotations.removeAll { ids.contains($0.id) }
+        shapes.removeAll          { ids.contains($0.id) }
+        blurRegions.removeAll     { ids.contains($0.id) }
+        highlights.removeAll      { ids.contains($0.id) }
+        spotlights.removeAll      { ids.contains($0.id) }
+        stepBadges.removeAll      { ids.contains($0.id) }
+        imageLayers.removeAll     { ids.contains($0.id) }
+    }
+
     // MARK: - Z-order mutations (undoable)
 
     func setZOrders(_ pairs: [(id: UUID, z: Int)]) {

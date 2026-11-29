@@ -160,7 +160,7 @@ class TabbedEditorSidebar: NSView {
 
         // ── Properties: select tool help ────────────────────────────────────────
         let selectHelp = NSTextField(wrappingLabelWithString:
-            "Click an annotation or layer to select it.\n\n" +
+            "Click an annotation or layer to select it; ⇧/⌘-click to select several.\n\n" +
             "Drag on empty space — or ⌥-drag anywhere — to select an area of the screenshot (⇧ for a square):\n" +
             "⌘C  copy the area\n" +
             "⌘V  paste as a movable layer\n" +

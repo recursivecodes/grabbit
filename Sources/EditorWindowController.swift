@@ -221,7 +221,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropBtn.toolTip       = "Crop image"
         resizeBtn.toolTip     = "Resize image"
         ocrBtn.toolTip        = "Drag a region to extract text (OCR)"
-        selectBtn.toolTip     = "Click an item to select it; drag empty space (or ⌥-drag anywhere) to select an area — ⌘C copies it, ⌘V pastes as a layer, ⌘J copies to a new layer"
+        selectBtn.toolTip     = "Click items to select them (⇧/⌘-click for several); drag empty space (or ⌥-drag anywhere) to select an area — ⌘C copies it, ⌘V pastes as a layer, ⌘J copies to a new layer"
         blurBtn.toolTip       = "Blur / pixelate a region"
         highlightBtn.toolTip  = "Highlight a region"
         spotlightBtn.toolTip  = "Spotlight a region (dims surrounding area)"

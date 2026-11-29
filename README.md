@@ -30,7 +30,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Image editing**
   - Crop — drag handles to define a crop region, then press Return to apply
   - Resize — enter target dimensions in a dialog to resize the image
-- **Selection, copy & paste layers** — select an area of the screenshot and copy it, or paste it back as a movable, resizable image layer
+- **Selection, copy & paste layers** — select an area of the screenshot and copy it, or paste it back as a movable, resizable image layer; ⇧/⌘-click to select several annotations at once
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
 - **Clicking to select** — click any annotation in no-tool mode to automatically activate the correct tool and select that annotation
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
@@ -138,12 +138,14 @@ Select a tool from the toolbar at the top of the editor:
 | **Highlight** | Click-drag to draw a highlight band. Choose the color and opacity in the sidebar. |
 | **Spotlight** | Click-drag to draw a spotlight window. The area outside the window is dimmed by an overlay. Choose the shape (rectangle, circle, rounded rectangle), overlay color, and opacity in the sidebar. Multiple spotlights can be placed and they all share a single overlay layer. |
 | **Step** | Click to place a numbered badge. Badges are auto-numbered sequentially. Select a badge to edit its number, diameter, fill color, and text color in the sidebar. Drag to reposition. |
-| **Selection** | Click an annotation or layer to select it. Drag on empty space (or **⌥-drag** anywhere) to select an area of the screenshot, then **⌘C** to copy it, **⌘J** to copy it straight to a new layer, or **⌘V** to paste the clipboard as a movable, resizable image layer (corner handles keep the aspect ratio; hold ⇧ to change it). Copies always come from the original screenshot pixels, not the annotations. |
+| **Selection** | Click an annotation or layer to select it; **⇧/⌘-click** to select several. Drag on empty space (or **⌥-drag** anywhere) to select an area of the screenshot, then **⌘C** to copy it, **⌘J** to copy it straight to a new layer, or **⌘V** to paste the clipboard as a movable, resizable image layer (corner handles keep the aspect ratio; hold ⇧ to change it). Copies always come from the original screenshot pixels, not the annotations. |
 | **Extract Text** | Click-drag to select a region. Grabbit runs OCR on that area and shows the recognized text in a sheet — click Copy to send it to the clipboard. |
 | **Crop** | Drag the handles to define the crop region, then press **Return** to apply. Press **Escape** to cancel. |
 | **Resize** | Opens a dialog to enter target dimensions. |
 
 Click any annotation while no tool is active to select it — the correct tool activates automatically. Select any annotation and press **Delete** or **Backspace** to remove it. Right-click for a context menu including layer arrangement (Bring to Front, Bring Forward, Send Backward, Send to Back).
+
+**⇧-click** or **⌘-click** annotations to select several at once, then press **Delete** to remove them together.
 
 Crop and resize change the screenshot itself; saving writes that change back to the library image.
 

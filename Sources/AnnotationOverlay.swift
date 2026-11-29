@@ -177,6 +177,7 @@ class AnnotationOverlay: NSView {
             if activeTool != .spotlight { selectedSpotlightID = nil }
             if activeTool != .step      { selectedStepID = nil }
             if activeTool != .select    { selectedImageLayerID = nil; selectionRect = nil }
+            extraSelectedIDs.removeAll()
             needsDisplay = true
         }
     }
@@ -205,6 +206,9 @@ class AnnotationOverlay: NSView {
     private var selectedHighlightID:  UUID?
     private var selectedSpotlightID:  UUID?
     private var selectedImageLayerID: UUID?
+    /// Items added to the selection with ⇧/⌘-click, on top of the primary
+    /// (single-typed) selection above. Used for multi-item actions such as Delete.
+    private var extraSelectedIDs: Set<UUID> = []
     /// The marquee drawn with the Select tool (normalized, y=0 at bottom), or nil.
     private(set) var selectionRect:   CGRect?
     private var selectedStepID:       UUID? {
@@ -407,6 +411,15 @@ class AnnotationOverlay: NSView {
         }
 
         items.sorted { $0.zOrder < $1.zOrder }.forEach { $0.draw() }
+
+        // Outlines for items added to the selection with ⇧/⌘-click.
+        for id in extraSelectedIDs {
+            guard let r = viewBounds(of: id) else { continue }
+            let path = NSBezierPath(rect: r)
+            path.lineWidth = 1.5
+            NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
+            path.setLineDash([5, 3], count: 2, phase: 0); path.stroke()
+        }
 
         // Region selection marquee (Select tool) — drawn above all annotations.
         if case .newSelection(let s, let c) = dragState {
@@ -1202,6 +1215,7 @@ class AnnotationOverlay: NSView {
         selectedStepID      = nil
         selectedImageLayerID = nil
         selectionRect       = nil
+        extraSelectedIDs.removeAll()
     }
 
     /// Call after setting a new selection to notify the window controller.
@@ -1210,12 +1224,129 @@ class AnnotationOverlay: NSView {
         onSelectionChanged?(activeTool == .select ? .select : tool)
     }
 
+    // MARK: - Multi-selection
+
+    /// Every selected annotation / layer: the primary selection plus any
+    /// ⇧/⌘-clicked extras.
+    var selectedAnnotationIDs: Set<UUID> {
+        var ids = extraSelectedIDs
+        if let id = selectedAnnotationID() { ids.insert(id) }
+        return ids
+    }
+
+    /// Topmost annotation or layer under `loc`, by z-order.
+    private func hitAnnotation(at loc: CGPoint) -> UUID? {
+        var best: (z: Int, id: UUID)?
+        func consider(_ z: Int, _ id: UUID, _ hit: Bool) {
+            if hit, best == nil || z > best!.z { best = (z, id) }
+        }
+        for a in arrows {
+            let s = toView(a.start), e = toView(a.end)
+            let len = hypot(e.x - s.x, e.y - s.y)
+            guard len > 0 else { continue }
+            let t = max(0, min(1, ((loc.x-s.x)*(e.x-s.x) + (loc.y-s.y)*(e.y-s.y)) / (len*len)))
+            let c = CGPoint(x: s.x + t*(e.x-s.x), y: s.y + t*(e.y-s.y))
+            consider(a.zOrder, a.id, hypot(loc.x-c.x, loc.y-c.y) <= max(a.weight/2+4, 8))
+        }
+        for t in textAnnotations where t.id != editingID {
+            consider(t.zOrder, t.id, textHitRect(t).contains(loc))
+        }
+        for x in shapes      { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for x in blurRegions { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for x in highlights  { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for x in spotlights  { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for x in imageLayers { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for b in stepBadges {
+            let c = toView(b.center)
+            consider(b.zOrder, b.id, hypot(loc.x - c.x, loc.y - c.y) <= b.diameter / 2 + 4)
+        }
+        return best?.id
+    }
+
+    private func textHitRect(_ ann: TextAnnotation) -> CGRect {
+        let pt = toView(ann.position)
+        let font = NSFont(name: ann.fontName, size: ann.fontSize)
+                   ?? NSFont.boldSystemFont(ofSize: ann.fontSize)
+        let size: CGSize = ann.content.isEmpty
+            ? CGSize(width: max(80, ann.fontSize*4), height: ann.fontSize*1.4)
+            : makeTextAttrStr(ann.content, font: font, fontColor: ann.fontColor,
+                              outlineColor: ann.outlineColor,
+                              outlineWeight: ann.outlineWeight, strokeOnly: false).size()
+        return CGRect(x: pt.x-4, y: pt.y - abs(font.descender) - 2,
+                      width: size.width+8, height: size.height+4)
+    }
+
+    /// View-space bounding box of any annotation / layer, for selection outlines.
+    private func viewBounds(of id: UUID) -> CGRect? {
+        if let a = arrows.first(where: { $0.id == id }) {
+            let s = toView(a.start), e = toView(a.end)
+            let pad = a.weight + 4
+            return CGRect(x: min(s.x, e.x), y: min(s.y, e.y),
+                          width: abs(e.x - s.x), height: abs(e.y - s.y)).insetBy(dx: -pad, dy: -pad)
+        }
+        if let t = textAnnotations.first(where: { $0.id == id }) { return textHitRect(t) }
+        if let b = stepBadges.first(where: { $0.id == id }) {
+            let c = toView(b.center), r = b.diameter / 2 + 4
+            return CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+        }
+        let rect = shapes.first(where: { $0.id == id })?.rect
+            ?? blurRegions.first(where: { $0.id == id })?.rect
+            ?? highlights.first(where: { $0.id == id })?.rect
+            ?? spotlights.first(where: { $0.id == id })?.rect
+            ?? imageLayers.first(where: { $0.id == id })?.rect
+        return rect.map { viewRect(for: $0).standardized }
+    }
+
+    /// Makes `id` the primary selection, setting whichever typed ID applies.
+    private func setPrimarySelection(_ id: UUID) {
+        if arrows.contains(where: { $0.id == id })               { selectedArrowID = id }
+        else if textAnnotations.contains(where: { $0.id == id }) { selectedTextID = id }
+        else if shapes.contains(where: { $0.id == id })          { selectedShapeID = id }
+        else if blurRegions.contains(where: { $0.id == id })     { selectedBlurID = id }
+        else if highlights.contains(where: { $0.id == id })      { selectedHighlightID = id }
+        else if spotlights.contains(where: { $0.id == id })      { selectedSpotlightID = id }
+        else if stepBadges.contains(where: { $0.id == id })      { selectedStepID = id }
+        else if imageLayers.contains(where: { $0.id == id })     { selectedImageLayerID = id }
+    }
+
+    private func clearPrimarySelection() {
+        selectedArrowID = nil; selectedTextID = nil; selectedShapeID = nil
+        selectedBlurID = nil; selectedHighlightID = nil; selectedSpotlightID = nil
+        selectedStepID = nil; selectedImageLayerID = nil
+    }
+
+    /// ⇧/⌘-click: add `id` to the selection, or remove it if already selected.
+    private func toggleInSelection(_ id: UUID) {
+        selectionRect = nil
+        if extraSelectedIDs.remove(id) != nil {
+            // was an extra — removed
+        } else if selectedAnnotationID() == id {
+            clearPrimarySelection()
+            if let next = extraSelectedIDs.first {
+                extraSelectedIDs.remove(next)
+                setPrimarySelection(next)
+            }
+        } else if selectedAnnotationID() == nil {
+            setPrimarySelection(id)
+        } else {
+            extraSelectedIDs.insert(id)
+        }
+        needsDisplay = true
+    }
+
     // MARK: - Mouse down
 
     override func mouseDown(with event: NSEvent) {
         let loc = convert(event.locationInWindow, from: nil)
         let imgRect = imageDisplayRect
         let mods = event.modifierFlags
+
+        // ── ⇧/⌘-click on an annotation toggles it in the multi-selection. ────────
+        if editingID == nil, mods.contains(.shift) || mods.contains(.command),
+           let id = hitAnnotation(at: loc) {
+            toggleInSelection(id)
+            return
+        }
 
         // ── Selection tool + ⌥: always start a region marquee, even on top of
         //    an annotation. ────────────────────────────────────────────────────────
@@ -1793,6 +1924,7 @@ class AnnotationOverlay: NSView {
             selectedShapeID = nil; selectedBlurID = nil; selectedHighlightID = nil
             selectedSpotlightID = nil; selectedStepID = nil
             selectedImageLayerID = nil; selectionRect = nil
+            extraSelectedIDs.removeAll()
             needsDisplay = true; return
         }
         super.keyDown(with: event)
@@ -1807,6 +1939,10 @@ class AnnotationOverlay: NSView {
         if let id = selectedSpotlightID { document?.removeSpotlight(id: id);      selectedSpotlightID = nil }
         if let id = selectedStepID      { document?.removeStepBadge(id: id);      selectedStepID  = nil }
         if let id = selectedImageLayerID { document?.removeImageLayer(id: id);    selectedImageLayerID = nil }
+        if !extraSelectedIDs.isEmpty {
+            document?.removeAnnotations(ids: extraSelectedIDs)
+            extraSelectedIDs.removeAll()
+        }
         needsDisplay = true
     }
 
@@ -1824,6 +1960,18 @@ class AnnotationOverlay: NSView {
                                     action: Selector(("copySelectionToLayer:")), keyEquivalent: ""))
             return menu
         }
+        // Right-click inside a multi-selection keeps it and offers group actions.
+        let hitID = hitAnnotation(at: loc)
+        let selected = selectedAnnotationIDs
+        if let hitID, selected.count > 1, selected.contains(hitID) {
+            let del = NSMenuItem(title: "Delete \(selected.count) Items",
+                                 action: #selector(deleteSelectedItem(_:)), keyEquivalent: "")
+            del.target = self; menu.addItem(del)
+            return menu
+        }
+        // Otherwise right-clicking an item makes it the only selection.
+        if hitID != nil { clearAllSelections() }
+
         // Image layer hit? (topmost first)
         for layer in imageLayers.sorted(by: { $0.zOrder > $1.zOrder }) {
             if viewRect(for: layer.rect).standardized.contains(loc) {
