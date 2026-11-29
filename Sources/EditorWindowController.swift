@@ -868,6 +868,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         syncToolbarState(to: .none)
     }
 
+    // MARK: - Edit menu
+
+    /// Edit › Copy (⌘C): copies the whole rendered image.
+    @objc func copy(_ sender: Any?) { copyToClipboard() }
+
     // MARK: - OCR tool
 
     @objc private func toggleOCRTool(_ sender: NSButton) {
@@ -1854,7 +1859,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         if let action = menuItem.action, toolSelectors.contains(action) {
             return grabbitDocument.hasImage
         }
-        return true
+        switch menuItem.action {
+        case #selector(copy(_:)):
+            return grabbitDocument.hasImage
+        default:
+            return true
+        }
     }
 
     // MARK: - Tool keyboard shortcuts

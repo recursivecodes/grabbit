@@ -60,6 +60,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
         editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Copy",  action: Selector(("copy:")),  keyEquivalent: "c")
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 
