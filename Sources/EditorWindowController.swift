@@ -46,11 +46,14 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var selectToolButton: NSButton!
     /// The most recent region copy, so ⌘V can paste it at its original position
     /// (offset slightly) and without a PNG round-trip through the pasteboard.
-    private var lastRegionCopy: (image: CGImage, rect: CGRect, changeCount: Int)?
+    /// `source` is the document it came from: its rect is normalized to that
+    /// document's image, so it only means the same place in the same document.
+    private var lastRegionCopy: (image: CGImage, rect: CGRect, changeCount: Int, source: ObjectIdentifier)?
     /// The most recent copy of annotations / layers (⌘C with items selected),
     /// pasted back as real objects while the pasteboard still holds that copy.
-    /// `pastes` counts pastes so each one lands a step further along.
-    private var lastItemsCopy: (items: AnnotationClipboard, changeCount: Int, pastes: Int)?
+    /// `pastes` counts pastes so each one lands a step further along. Only into
+    /// the `source` document: other documents get the picture as a layer.
+    private var lastItemsCopy: (items: AnnotationClipboard, changeCount: Int, pastes: Int, source: ObjectIdentifier)?
     var cropOverlay:              CropOverlayView!
     private var placeholderLabel: NSTextField!
 
@@ -1063,8 +1066,13 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let baseSize = grabbitDocument.displayedBaseImage.size
         guard baseSize.width > 0, baseSize.height > 0 else { return }
 
+        // Copies keep normalized coordinates, which only map back onto the
+        // document they came from; pasted into another one they'd be stretched
+        // to its proportions. There, paste the picture at its pixel size instead.
+        let here = ObjectIdentifier(grabbitDocument)
+
         // Our own copy of annotations: recreate them as the same kinds of object.
-        if let copy = lastItemsCopy, copy.changeCount == pb.changeCount {
+        if let copy = lastItemsCopy, copy.changeCount == pb.changeCount, copy.source == here {
             let step = CGFloat(copy.pastes + 1)
             let offset = CGVector(dx: step * 12 / max(1, annotationOverlay.imageDisplayRect.width),
                                   dy: -step * 12 / max(1, annotationOverlay.imageDisplayRect.height))
@@ -1076,30 +1084,29 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             return
         }
 
-        let image: CGImage
-        let rect: CGRect
-        if let last = lastRegionCopy, last.changeCount == pb.changeCount {
-            // Our own copy: paste near where it came from, nudged so it's visible.
-            image = last.image
+        let last = lastRegionCopy.flatMap { $0.changeCount == pb.changeCount ? $0 : nil }
+        if let last, last.source == here {
+            // Our own copy, same document: paste near where it came from, nudged so it's visible.
             let nudge = CGSize(width: 12 / max(1, annotationOverlay.imageDisplayRect.width),
                                height: 12 / max(1, annotationOverlay.imageDisplayRect.height))
-            rect = CGRect(x: min(last.rect.minX + nudge.width,  max(0, 1 - last.rect.width)),
-                          y: max(last.rect.minY - nudge.height, 0),
-                          width: last.rect.width, height: last.rect.height)
-        } else {
-            guard let ns = NSImage(pasteboard: pb),
-                  let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil)
-            else { NSSound.beep(); return }
-            image = cg
-            // 1 image pixel = 1 base pixel, scaled down (keeping aspect) if it
-            // wouldn't fit, then centred.
-            var w = CGFloat(cg.width) / baseSize.width
-            var h = CGFloat(cg.height) / baseSize.height
-            let fit = min(1, 0.9 / max(w, h))
-            w *= fit; h *= fit
-            rect = CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
+            let rect = CGRect(x: min(last.rect.minX + nudge.width,  max(0, 1 - last.rect.width)),
+                              y: max(last.rect.minY - nudge.height, 0),
+                              width: last.rect.width, height: last.rect.height)
+            addImageLayer(last.image, rect: rect)
+            return
         }
-        addImageLayer(image, rect: rect)
+        // Our region copy from another document (pixel-exact, no PNG round-trip),
+        // or whatever image is on the pasteboard.
+        guard let image = last?.image
+                ?? NSImage(pasteboard: pb)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { NSSound.beep(); return }
+        // 1 image pixel = 1 base pixel, scaled down (keeping aspect) if it
+        // wouldn't fit, then centred.
+        var w = CGFloat(image.width) / baseSize.width
+        var h = CGFloat(image.height) / baseSize.height
+        let fit = min(1, 0.9 / max(w, h))
+        w *= fit; h *= fit
+        addImageLayer(image, rect: CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h))
     }
 
     /// Edit › Copy to New Layer (⌘J): duplicates the selected region in place as
@@ -2105,7 +2112,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         func put(_ image: CGImage, from rect: CGRect) {
             pb.clearContents()
             pb.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
-            lastRegionCopy = (image, rect, pb.changeCount)   // so ⌘V pastes it back in place
+            // so ⌘V pastes it back in place
+            lastRegionCopy = (image, rect, pb.changeCount, ObjectIdentifier(grabbitDocument))
         }
         if region, let sel = annotationOverlay.selectionRect {
             guard let pixels = grabbitDocument.basePixels(in: sel) else { NSSound.beep(); return }
@@ -2120,7 +2128,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             if let (image, _) = grabbitDocument.renderedLayer(only: ids, displayWidth: captureView.bounds.width) {
                 pb.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
             }
-            lastItemsCopy = (grabbitDocument.clipboard(for: ids), pb.changeCount, 0)
+            lastItemsCopy = (grabbitDocument.clipboard(for: ids), pb.changeCount, 0,
+                             ObjectIdentifier(grabbitDocument))
             return
         }
         let displayWidth = captureView.bounds.width
