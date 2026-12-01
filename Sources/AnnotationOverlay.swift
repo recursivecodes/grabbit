@@ -522,14 +522,7 @@ class AnnotationOverlay: NSView {
                             outlineWeight: ann.outlineWeight, strokeOnly: false).draw(at: pt)
         }
         if selected {
-            let size: CGSize = ann.content.isEmpty
-                ? CGSize(width: max(80, ann.fontSize * 4), height: ann.fontSize * 1.4)
-                : makeTextAttrStr(ann.content, font: font, fontColor: ann.fontColor,
-                                  outlineColor: ann.outlineColor,
-                                  outlineWeight: ann.outlineWeight, strokeOnly: false).size()
-            let selRect = CGRect(x: pt.x-4, y: pt.y - abs(font.descender) - 2,
-                                 width: size.width+8, height: size.height+4)
-            let path = NSBezierPath(rect: selRect)
+            let path = NSBezierPath(rect: textHitRect(ann))
             path.lineWidth = 1.5
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
             path.setLineDash([5, 3], count: 2, phase: 0); path.stroke()
@@ -1149,18 +1142,10 @@ class AnnotationOverlay: NSView {
                 }
 
             case .text(let ann):
-                if editingID == ann.id { return false }
-                let pt = toView(ann.position)
-                let font = NSFont(name: ann.fontName, size: ann.fontSize)
-                           ?? NSFont.boldSystemFont(ofSize: ann.fontSize)
-                let size: CGSize = ann.content.isEmpty
-                    ? CGSize(width: max(80, ann.fontSize*4), height: ann.fontSize*1.4)
-                    : makeTextAttrStr(ann.content, font: font, fontColor: ann.fontColor,
-                                      outlineColor: ann.outlineColor,
-                                      outlineWeight: ann.outlineWeight, strokeOnly: false).size()
-                let hitRect = CGRect(x: pt.x-4, y: pt.y - abs(font.descender) - 2,
-                                     width: size.width+8, height: size.height+4)
-                if hitRect.contains(loc) {
+                // Skip the box being edited (its text view handles its own clicks)
+                // but keep hit-testing everything else.
+                if editingID == ann.id { continue }
+                if textHitRect(ann).contains(loc) {
                     clearAllSelections()
                     if clickCount >= 2 {
                         selectedTextID = ann.id; beginEditing(ann)
@@ -1304,9 +1289,11 @@ class AnnotationOverlay: NSView {
     }
 
     /// Call after setting a new selection to notify the window controller.
-    /// The Selection tool stays active when it's used to pick an annotation.
+    /// `tool` is the selected item's tool (`.select` for image layers or for
+    /// "nothing selected" in the Selection tool). The controller keeps the
+    /// Selection tool active but shows that tool's properties.
     private func notifySelection(_ tool: AnnotationTool) {
-        onSelectionChanged?(activeTool == .select ? .select : tool)
+        onSelectionChanged?(tool)
     }
 
     // MARK: - Multi-selection
@@ -1357,8 +1344,10 @@ class AnnotationOverlay: NSView {
             : makeTextAttrStr(ann.content, font: font, fontColor: ann.fontColor,
                               outlineColor: ann.outlineColor,
                               outlineWeight: ann.outlineWeight, strokeOnly: false).size()
-        return CGRect(x: pt.x-4, y: pt.y - abs(font.descender) - 2,
-                      width: size.width+8, height: size.height+4)
+        // draw(at:) puts the text's bounding box (descenders included) at `pt`
+        // and above, so the rect starts there, with a little slack for easier
+        // clicking.
+        return CGRect(x: pt.x-4, y: pt.y-3, width: size.width+8, height: size.height+6)
     }
 
     /// View-space bounding box of any annotation / layer, for selection outlines.
@@ -1438,6 +1427,7 @@ class AnnotationOverlay: NSView {
         if activeTool == .select, mods.contains(.option), imgRect.contains(loc) {
             if editingID != nil { finalizeEditing() }
             clearAllSelections()
+            notifySelection(.select)
             dragState = .newSelection(start: loc, current: loc)
             needsDisplay = true
             return
@@ -1456,14 +1446,19 @@ class AnnotationOverlay: NSView {
         //    regardless of which tool is active. ─────────────────────────────────
         if hitTestAndStartDrag(at: loc, clickCount: event.clickCount) { return }
 
+        // Remember what this click is dismissing before clearing it: with the
+        // Text tool, the first click away only ends editing / deselects.
+        let wasEditing   = editingID != nil
+        let hadSelection = selectedAnnotationID() != nil || !extraSelectedIDs.isEmpty
+
         // If we were editing text and clicked somewhere that didn't hit the text
         // view, finalize the edit before proceeding.
-        if editingID != nil { finalizeEditing() }
+        if wasEditing { finalizeEditing() }
 
         // Clicking empty space clears all selections.
         clearAllSelections()
-        // Only reset the toolbar highlight if no tool is currently active.
-        if activeTool == .none { notifySelection(.none) }
+        // Reset the toolbar / sidebar if no drawing tool is active.
+        if activeTool == .none || activeTool == .select { notifySelection(activeTool) }
 
         switch activeTool {
 
@@ -1478,12 +1473,9 @@ class AnnotationOverlay: NSView {
 
         // ── Text ─────────────────────────────────────────────────────────────────
         case .text:
-            let hadSelection = selectedTextID != nil
             // Missed all annotations (hitTestAndStartDrag returned false).
-            if editingID != nil {
-                finalizeEditing()
-            } else if hadSelection {
-                // already cleared by clearAllSelections above
+            if wasEditing || hadSelection {
+                // This click just finished editing / deselected (done above).
             } else if imgRect.contains(loc) {
                 let norm = toNorm(loc)
                 let newAnn = TextAnnotation(
@@ -2058,6 +2050,7 @@ class AnnotationOverlay: NSView {
             selectedSpotlightID = nil; selectedStepID = nil
             selectedImageLayerID = nil; selectionRect = nil
             extraSelectedIDs.removeAll()
+            if activeTool == .select { notifySelection(.select) }
             needsDisplay = true; return
         }
         super.keyDown(with: event)
@@ -2130,17 +2123,7 @@ class AnnotationOverlay: NSView {
         }
         // Text hit?
         for ann in textAnnotations.reversed() {
-            let pt = toView(ann.position)
-            let font = NSFont(name: ann.fontName, size: ann.fontSize)
-                       ?? NSFont.boldSystemFont(ofSize: ann.fontSize)
-            let size: CGSize = ann.content.isEmpty
-                ? CGSize(width: max(80, ann.fontSize * 4), height: ann.fontSize * 1.4)
-                : makeTextAttrStr(ann.content, font: font, fontColor: ann.fontColor,
-                                  outlineColor: ann.outlineColor,
-                                  outlineWeight: ann.outlineWeight, strokeOnly: false).size()
-            let hitRect = CGRect(x: pt.x-4, y: pt.y - abs(font.descender) - 2,
-                                 width: size.width+8, height: size.height+4)
-            if hitRect.contains(loc) {
+            if textHitRect(ann).contains(loc) {
                 selectedTextID = ann.id; needsDisplay = true
                 let edit = NSMenuItem(title: "Edit Text", action: #selector(editSelectedText(_:)),
                                       keyEquivalent: "")

@@ -701,7 +701,13 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         // Overlay selection callback → sync toolbar + sidebar to the selected type.
         annotationOverlay.onSelectionChanged = { [weak self] tool in
             guard let self else { return }
-            self.syncToolbarState(to: tool)
+            if self.annotationOverlay.activeTool == .select {
+                // The Selection tool stays active; the Properties panel shows the
+                // picked annotation's settings (or the Selection help).
+                self.sidebar.setToolMode(Self.toolMode(for: tool))
+            } else {
+                self.syncToolbarState(to: tool)
+            }
         }
         document.onImageChanged = { [weak self] in
             guard let self else { return }
@@ -860,19 +866,23 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         spotlightToolButton.state = tool == .spotlight ? .on : .off
         stepToolButton.state      = tool == .step      ? .on : .off
         selectToolButton.state    = tool == .select    ? .on : .off
-        switch tool {
-        case .arrow:     toolMode = .arrow
-        case .text:      toolMode = .text
-        case .shape:     toolMode = .shape
-        case .blur:      toolMode = .blur
-        case .highlight: toolMode = .highlight
-        case .ocr:       toolMode = .ocr
-        case .spotlight: toolMode = .spotlight
-        case .step:      toolMode = .step
-        case .select:    toolMode = .select
-        case .none:      toolMode = .none
-        }
+        toolMode = Self.toolMode(for: tool)
         sidebar.setToolMode(toolMode)
+    }
+
+    static func toolMode(for tool: AnnotationTool) -> ToolMode {
+        switch tool {
+        case .arrow:     return .arrow
+        case .text:      return .text
+        case .shape:     return .shape
+        case .blur:      return .blur
+        case .highlight: return .highlight
+        case .ocr:       return .ocr
+        case .spotlight: return .spotlight
+        case .step:      return .step
+        case .select:    return .select
+        case .none:      return .none
+        }
     }
 
     private func deactivateCropTool() {
