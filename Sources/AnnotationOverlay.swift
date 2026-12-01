@@ -944,6 +944,10 @@ class AnnotationOverlay: NSView {
         for vr in allAnnotations {
             if let vr, vr.standardized.contains(pt) { return .openHand }
         }
+        // Text can be dragged too (except the box currently being edited).
+        for t in textAnnotations where t.id != editingID && textHitRect(t).contains(pt) {
+            return .openHand
+        }
         return nil
     }
 
