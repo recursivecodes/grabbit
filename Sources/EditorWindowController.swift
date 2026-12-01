@@ -1490,6 +1490,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         zoomScroll.setMagnification(newMag, centeredAt: center); updateZoomLabel()
     }
 
+    // View menu: ⌘+ (and ⌘=) / ⌘−, routed via the responder chain.
+    @objc func zoomInFromMenu(_ sender: Any?)  { zoomIn() }
+    @objc func zoomOutFromMenu(_ sender: Any?) { zoomOut() }
+
     @objc private func zoomDidEnd(_ note: Notification) { updateZoomLabel() }
 
     func updateZoomLabel() {
@@ -2195,7 +2199,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             return grabbitDocument.hasImage
         }
         switch menuItem.action {
-        case #selector(copy(_:)):
+        case #selector(copy(_:)), #selector(zoomInFromMenu(_:)), #selector(zoomOutFromMenu(_:)):
             return grabbitDocument.hasImage
         case #selector(flattenSelectedToLayer(_:)), #selector(flattenSelected(_:)):
             return grabbitDocument.hasImage && !annotationOverlay.selectedAnnotationIDs.isEmpty

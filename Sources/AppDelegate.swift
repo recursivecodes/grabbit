@@ -75,6 +75,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 
+        let viewItem = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Zoom In",
+                         action: #selector(EditorWindowController.zoomInFromMenu(_:)), keyEquivalent: "+")
+        // ⌘= also zooms in, so there's no need to hold ⇧ for "+" on most layouts.
+        let zoomInAlt = NSMenuItem(title: "Zoom In",
+                                   action: #selector(EditorWindowController.zoomInFromMenu(_:)), keyEquivalent: "=")
+        zoomInAlt.isHidden = true
+        zoomInAlt.allowsKeyEquivalentWhenHidden = true
+        viewMenu.addItem(zoomInAlt)
+        viewMenu.addItem(withTitle: "Zoom Out",
+                         action: #selector(EditorWindowController.zoomOutFromMenu(_:)), keyEquivalent: "-")
+        viewItem.submenu = viewMenu
+        mainMenu.addItem(viewItem)
+
         let toolsItem = NSMenuItem(title: "Tools", action: nil, keyEquivalent: "")
         toolsItem.submenu = buildToolsMenu()
         mainMenu.addItem(toolsItem)

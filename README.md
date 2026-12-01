@@ -35,7 +35,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
 - **Clicking to select** — click any annotation in no-tool mode to automatically activate the correct tool and select that annotation
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
-- **Zoom** — 0.1× to 8× magnification with +/− buttons or pinch gesture
+- **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture
 - **Export** — Save As PNG/JPEG/TIFF, or copy to clipboard (⌘C)
 - **Persistent preferences** — all tool settings and hotkeys are saved across launches
 - **Two configurable shortcuts** — change the capture hotkey and the quick-capture hotkey independently in Settings
