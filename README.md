@@ -82,6 +82,19 @@ open build/Grabbit.app
 
 The build script uses `swiftc` directly — no Xcode project or Swift Package Manager required.
 
+### Testing
+
+```bash
+make test
+```
+
+This runs two sets of tests:
+
+- **App logic** (`Tests/GrabbitTests`, [Swift Testing](https://developer.apple.com/documentation/testing)): saving and autosave, the `.grabbit` sidecar format (including sidecars from older versions), copying and pasting regions and annotations, cut, undo, and the library folder on disk. `Package.swift` exists only for this: it compiles the app's sources, minus `main.swift`, as a library the tests import. Run one suite with `swift test --filter Saving`.
+- **Release scripts** (`Tests/scripts`, Python `unittest`): the version bump from commit types and the release notes, feed and download page.
+
+The tests run on every push to `mine` and on pull requests (`.github/workflows/test.yml`), along with a full `build.sh` build, and `make release` won't release if they fail. They need full Xcode (the Command Line Tools alone don't include the test frameworks).
+
 ### Local code signing (recommended)
 
 Without a code signing certificate, macOS TCC will prompt you for Screen Recording permission on **every new build** because it tracks permission by binary identity, which changes each time you compile.
@@ -223,11 +236,17 @@ Sources/
   Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
   StyleLibrary.swift            — recent / pinned shape and balloon styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
+  PastePlacement.swift          — where a pasted image lands
 
 Resources/
   Info.plist                    — bundle metadata
 
+Tests/
+  GrabbitTests/                 — app-logic tests (Swift Testing)
+  scripts/                      — release-script tests (Python unittest)
+
 build.sh                        — single-command build script
+Package.swift                   — for tests only (`swift test`)
 make_icon.swift                 — generates the app icon set
 ```
 
