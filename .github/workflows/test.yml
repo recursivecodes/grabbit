@@ -1,0 +1,38 @@
+name: Test
+
+# Runs the tests and a full app build on every push and pull request, so a
+# broken build or failing test shows up before anyone runs `make release`.
+on:
+  push:
+    branches: [mine]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test and build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          swift --version
+
+      - name: App tests
+        run: make test-app
+
+      - name: Release script tests
+        run: make test-scripts
+
+      # The app is built by build.sh (swiftc), not Package.swift, so build it
+      # the real way too. Unsigned here (ad-hoc): signing is for releases.
+      - name: Build app
+        run: bash build.sh
