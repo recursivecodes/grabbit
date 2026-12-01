@@ -79,9 +79,13 @@ extension EditorWindowController {
             let outgoing = libraryDocuments[currentLibraryIndex]
             outgoing.onAnnotationsChanged = nil
             outgoing.onImageChanged       = nil
+            outgoing.onEdited             = nil
         }
 
         // Wire callbacks on the incoming document.
+        incoming.onEdited = { [weak self, weak incoming] in
+            if let self, let incoming { self.scheduleAutosave(incoming) }
+        }
         incoming.onAnnotationsChanged = { [weak self] in
             self?.annotationOverlay.needsDisplay = true
         }
@@ -127,49 +131,84 @@ extension EditorWindowController {
         }
     }
 
-    // MARK: - Stash (lazy save on switch / Cmd+S)
+    // MARK: - Saving (automatic)
     //
-    // Writes the annotation sidecar (.grabbit JSON) for the current entry.
-    // The base PNG is rewritten only when the base image itself changed (e.g.
-    // crop or resize) — otherwise it keeps holding the original screenshot.
-    // The thumbnail cell is updated in memory from the rendered composite.
+    // Library images save themselves; there's no "unsaved changes" state for
+    // the user to manage. An image is written a moment after the last edit
+    // (`scheduleAutosave`), when you switch away from it, on ⌘S, and on close
+    // or quit (`saveAllEntries`). A save writes the annotation sidecar
+    // (.grabbit JSON), plus the base PNG only when the image itself changed
+    // (crop, resize), through LibraryManager's serial queue so saves of the
+    // same image land in order.
 
+    /// How long editing has to pause before an autosave.
+    private static let autosaveDelay: TimeInterval = 1.0
+
+    /// Called on every edit: saves the image once editing pauses. Doesn't
+    /// finish text that's still being typed; it's saved once committed.
+    func scheduleAutosave(_ doc: GrabbitDocument) {
+        autosaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self, weak doc] in
+            guard let self, let doc,
+                  let index = self.libraryDocuments.firstIndex(where: { $0 === doc }) else { return }
+            self.persistEntry(at: index, thumbnail: true)
+        }
+        autosaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.autosaveDelay, execute: work)
+    }
+
+    /// Saves the current image now (switching away, ⌘S), finishing any text
+    /// being typed first.
     func stashCurrentEntry() {
-        guard currentLibraryIndex >= 0,
-              currentLibraryIndex < libraryDocuments.count,
-              currentLibraryIndex < libraryEntries.count else { return }
-
+        guard currentLibraryIndex >= 0 else { return }
         annotationOverlay.finalizeEditing()
-        let stashedIndex = currentLibraryIndex
-        let doc   = libraryDocuments[stashedIndex]
-        let entry = libraryEntries[stashedIndex]
-        let dispW = captureView.bounds.width
+        autosaveWork?.cancel()
+        persistEntry(at: currentLibraryIndex, thumbnail: true)
+    }
 
-        // Capture everything needed on the main thread before dispatching.
+    /// Saves every image with changes and waits until they're on disk.
+    /// Used on close and quit.
+    func saveAllEntries() {
+        annotationOverlay.finalizeEditing()
+        autosaveWork?.cancel()
+        for i in libraryDocuments.indices { persistEntry(at: i, thumbnail: false) }
+        LibraryManager.shared.io.sync {}   // drain the queue
+    }
+
+    /// Writes entry `index` if it has changes since its last save. The
+    /// snapshot is taken here on the main thread; the disk work runs on the
+    /// library queue. With `thumbnail`, it also refreshes the strip thumbnail.
+    func persistEntry(at index: Int, thumbnail: Bool) {
+        guard index >= 0, index < libraryDocuments.count, index < libraryEntries.count else { return }
+        let doc = libraryDocuments[index]
+        guard doc.isDirty, doc.hasImage else { return }
+        let url = libraryEntries[index].libraryURL
+
         // CGImage is immutable and thread-safe; NSImage is not, so extract it here.
-        let rendered    = doc.rendered(displayWidth: dispW)
-        let renderedCG  = rendered.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        let renderedSize = rendered.size
-        let docData     = doc.encodeAnnotations()
+        let docData = doc.encodeAnnotations()
         let newBaseCG: CGImage? = doc.baseImageModified ? doc.pixelExactCGImage(doc.currentImage) : nil
-        if newBaseCG != nil { doc.baseImageModified = false }
+        doc.baseImageModified = false
+        doc.updateChangeCount(.changeCleared)
+        var renderedCG: CGImage?, renderedSize = NSSize.zero
+        if thumbnail {
+            let rendered = doc.rendered(displayWidth: captureView.bounds.width)
+            renderedCG = rendered.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            renderedSize = rendered.size
+        }
 
-        DispatchQueue.global(qos: .background).async { [weak self] in
-            if let newBaseCG {
-                LibraryManager.shared.overwriteImage(newBaseCG, at: entry.libraryURL)
-            }
-            LibraryManager.shared.updateSidecar(for: entry.libraryURL, data: docData)
-            let thumb = renderedCG.map {
+        LibraryManager.shared.io.async { [weak self] in
+            if let newBaseCG { LibraryManager.shared.overwriteImage(newBaseCG, at: url) }
+            LibraryManager.shared.updateSidecar(for: url, data: docData)
+            guard let thumb = renderedCG.map({
                 LibraryManager.shared.makeThumbnailCG($0, originalSize: renderedSize)
-            }
+            }) else { return }
             DispatchQueue.main.async { [weak self] in
+                // Look the entry up again: the strip may have changed meanwhile.
                 guard let self,
-                      stashedIndex < self.libraryEntries.count,
-                      stashedIndex < self.thumbCells.count else { return }
-                if let thumb {
-                    self.libraryEntries[stashedIndex].thumbnailImage = thumb
-                    self.thumbCells[stashedIndex].thumbnail = thumb
-                }
+                      let i = self.libraryEntries.firstIndex(where: { $0.libraryURL == url }),
+                      i < self.thumbCells.count else { return }
+                self.libraryEntries[i].thumbnailImage = thumb
+                self.thumbCells[i].thumbnail = thumb
             }
         }
     }
@@ -338,15 +377,9 @@ extension EditorWindowController {
             return
         }
 
-        let hasDirty = indices.contains { idx in
-            idx >= 0 && idx < libraryDocuments.count && libraryDocuments[idx].isDirty
-        }
-
         let alert = NSAlert()
         alert.messageText = "Delete \(indices.count) images?"
-        alert.informativeText = hasDirty
-            ? "One or more images have unsaved annotations. They will be permanently lost."
-            : "These files will be removed from the library and deleted from disk."
+        alert.informativeText = "These images and their annotations will be removed from the library and deleted from disk."
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
@@ -357,7 +390,7 @@ extension EditorWindowController {
             return libraryEntries[idx].libraryURL
         }
 
-        DispatchQueue.global(qos: .background).async {
+        LibraryManager.shared.io.async {   // after any save still in flight
             for url in urlsToRemove {
                 try? FileManager.default.removeItem(at: url)
                 let sidecar = LibraryManager.shared.sidecarURL(for: url)
@@ -411,9 +444,7 @@ extension EditorWindowController {
 
         let alert = NSAlert()
         alert.messageText = "Delete this image?"
-        alert.informativeText = libraryDocuments[index].isDirty
-            ? "This image has unsaved annotations. They will be permanently lost."
-            : "The file will be removed from the library and deleted from disk."
+        alert.informativeText = "The image and its annotations will be removed from the library and deleted from disk."
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
@@ -422,7 +453,7 @@ extension EditorWindowController {
         let entry = libraryEntries[index]
         let cell  = thumbCells[index]
 
-        DispatchQueue.global(qos: .background).async {
+        LibraryManager.shared.io.async {   // after any save still in flight
             try? FileManager.default.removeItem(at: entry.libraryURL)
             // Also remove the annotation sidecar if one exists.
             let sidecarURL = LibraryManager.shared.sidecarURL(for: entry.libraryURL)

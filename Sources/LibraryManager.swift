@@ -17,6 +17,10 @@ class LibraryManager {
     static let shared = LibraryManager()
     private init() {}
 
+    /// All library saves go through this one serial queue, so a later save of
+    /// an image can never land before an earlier one.
+    let io = DispatchQueue(label: "com.agilezulu.grabbit.library-io", qos: .utility)
+
     static let defaultLibraryPath: String = {
         let appSupport = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -53,7 +57,10 @@ class LibraryManager {
     /// Thread-safe.
     @discardableResult
     func overwriteImage(_ cgImage: CGImage, at url: URL) -> Bool {
-        writePNGFromCG(cgImage, to: url)
+        // Write beside it, then swap, so a crash mid-write can't leave half a PNG.
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).saving")
+        guard writePNGFromCG(cgImage, to: tmp) else { return false }
+        return (try? FileManager.default.replaceItemAt(url, withItemAt: tmp)) != nil
     }
 
     /// Thread-safe variant: writes a CGImage directly without any NSImage drawing.
@@ -79,7 +86,7 @@ class LibraryManager {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let jsonData = try? encoder.encode(data) else { return }
-        try? jsonData.write(to: sidecarURL(for: imageURL))
+        try? jsonData.write(to: sidecarURL(for: imageURL), options: .atomic)
     }
 
     /// Reads the annotation sidecar for a library image, or returns nil if none exists.

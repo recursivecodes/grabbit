@@ -255,49 +255,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
     @objc func startQuickCapture() { CaptureSession.startQuick() }
 
     @objc private func closeCurrentWindow() {
-        guard let editor = NSApp.keyWindow?.windowController as? EditorWindowController else {
+        // Library images save themselves, so closing needs no prompt
+        // (the editor saves everything as its window closes).
+        if let editor = NSApp.keyWindow?.windowController as? EditorWindowController {
+            editor.window?.close()
+        } else {
             NSApp.keyWindow?.performClose(nil)
-            return
-        }
-        guard editor.grabbitDocument.isDirty else {
-            editor.window?.close()
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Save changes before closing?"
-        alert.informativeText = "Your unsaved changes will be lost if you close without saving."
-        alert.addButton(withTitle: "Save As…")
-        alert.addButton(withTitle: "Don't Save")
-        alert.addButton(withTitle: "Cancel")
-        alert.alertStyle = .warning
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            editor.saveAs(nil)
-        case .alertSecondButtonReturn:
-            editor.window?.close()
-        default:
-            break
         }
     }
 
     @objc private func quitGrabbit() {
-        let dirtyCount = EditorWindowController.shared?.libraryDocuments
-            .filter { $0.isDirty }.count ?? 0
+        NSApp.terminate(nil)   // applicationWillTerminate saves any changes first
+    }
 
-        guard dirtyCount > 0 else { NSApp.terminate(nil); return }
-
-        let alert = NSAlert()
-        alert.messageText = dirtyCount == 1
-            ? "You have unsaved changes. Quit anyway?"
-            : "You have \(dirtyCount) images with unsaved changes. Quit anyway?"
-        alert.informativeText = "Your unsaved changes will be lost."
-        alert.addButton(withTitle: "Quit Anyway")
-        alert.addButton(withTitle: "Cancel")
-        alert.alertStyle = .warning
-
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSApp.terminate(nil)
-        }
+    func applicationWillTerminate(_ notification: Notification) {
+        // Covers every way out: the menu, logout, restart, `killall` (SIGTERM aside).
+        EditorWindowController.shared?.saveAllEntries()
     }
 
     // MARK: - Editor / Clipboard

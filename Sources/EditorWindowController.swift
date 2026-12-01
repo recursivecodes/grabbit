@@ -18,6 +18,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     var libraryDocuments:    [GrabbitDocument]  = []
     var libraryEntries:      [LibraryEntry]     = []
     var currentLibraryIndex: Int                = -1
+    /// The pending autosave (see `scheduleAutosave`).
+    var autosaveWork: DispatchWorkItem?
     var thumbCells:          [LibraryThumbCell] = []
     var selectedIndices:     Set<Int>           = []
     var thumbStack:                 NSStackView!
@@ -830,6 +832,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         document.onAnnotationsChanged = { [weak self] in
             self?.annotationOverlay.needsDisplay = true
         }
+        document.onEdited = { [weak self, weak document] in
+            if let self, let document { self.scheduleAutosave(document) }
+        }
 
         // Overlay selection callback → sync toolbar + sidebar to the selected type.
         annotationOverlay.onSelectionChanged = { [weak self] tool in
@@ -1592,44 +1597,48 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     // MARK: - Sidebar control actions
 
+    /// Border and shadow aren't undoable edits, but they're saved with the
+    /// image, so mark it changed (which schedules an autosave).
+    private func effectsEdited() { grabbitDocument.updateChangeCount(.changeDone) }
+
     @objc private func borderToggleChanged(_ btn: NSButton) {
         grabbitDocument.borderEnabled = btn.state == .on
-        refreshBaseImage(); grabbitDocument.savePrefs()
+        refreshBaseImage(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func shadowToggleChanged(_ btn: NSButton) {
         grabbitDocument.shadowEnabled = btn.state == .on
-        refreshShadow(); grabbitDocument.savePrefs()
+        refreshShadow(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func borderWeightChanged(_ s: NSSlider) {
         grabbitDocument.borderWeight = CGFloat(s.doubleValue)
         borderWeightLabel.stringValue = fmt(grabbitDocument.borderWeight)
-        refreshBaseImage(); grabbitDocument.savePrefs()
+        refreshBaseImage(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func shadowXChanged(_ s: NSSlider) {
         grabbitDocument.shadowOffsetX = CGFloat(s.doubleValue)
         shadowXLabel.stringValue = fmt(grabbitDocument.shadowOffsetX)
-        refreshShadow(); grabbitDocument.savePrefs()
+        refreshShadow(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func shadowYChanged(_ s: NSSlider) {
         grabbitDocument.shadowOffsetY = CGFloat(s.doubleValue)
         shadowYLabel.stringValue = fmt(grabbitDocument.shadowOffsetY)
-        refreshShadow(); grabbitDocument.savePrefs()
+        refreshShadow(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func shadowBlurChanged(_ s: NSSlider) {
         grabbitDocument.shadowBlur = CGFloat(s.doubleValue)
         shadowBlurLabel.stringValue = fmt(grabbitDocument.shadowBlur)
-        refreshShadow(); grabbitDocument.savePrefs()
+        refreshShadow(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func shadowOpacityChanged(_ s: NSSlider) {
         grabbitDocument.shadowOpacity = CGFloat(s.doubleValue) / 100
         shadowOpacityLabel.stringValue = fmtPct(grabbitDocument.shadowOpacity)
-        refreshShadow(); grabbitDocument.savePrefs()
+        refreshShadow(); grabbitDocument.savePrefs(); effectsEdited()
     }
 
     @objc private func arrowWeightChanged(_ s: NSSlider) {
@@ -1894,9 +1903,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     @objc private func colorPanelChanged() {
         if borderColorWell.isActive {
-            grabbitDocument.borderColor = borderColorWell.color; refreshBaseImage()
+            grabbitDocument.borderColor = borderColorWell.color; refreshBaseImage(); effectsEdited()
         } else if shadowColorWell.isActive {
-            grabbitDocument.shadowColor = shadowColorWell.color; refreshShadow()
+            grabbitDocument.shadowColor = shadowColorWell.color; refreshShadow(); effectsEdited()
         } else if arrowColorWell.isActive {
             grabbitDocument.arrowColor = arrowColorWell.color
             annotationOverlay.currentColor = grabbitDocument.arrowColor
@@ -2257,36 +2266,17 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         }
     }
 
-    /// Close the current image, returning the editor to the empty state.
+    /// Close the current image, returning the editor to the empty state. The
+    /// image stays in the library (saved first); click its thumbnail to reopen.
+    /// The document itself is left alone: blanking it would mark the image
+    /// changed and the next save would overwrite the library PNG.
     @objc func closeImage(_ sender: Any?) {
-        guard grabbitDocument.hasImage else { return }
-
-        let doClose = { [weak self] in
-            guard let self else { return }
-            self.grabbitDocument.loadImage(NSImage(size: NSSize(width: 1, height: 1)))
-            self.applyEmptyState()
-        }
-
-        guard grabbitDocument.isDirty, let win = window else {
-            doClose(); return
-        }
-
-        let alert = NSAlert()
-        alert.messageText = "Save changes before closing?"
-        alert.informativeText = "Your current image has unsaved changes."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Don't Save")
-        alert.addButton(withTitle: "Cancel")
-        alert.alertStyle = .warning
-
-        alert.beginSheetModal(for: win) { [weak self] response in
-            guard let self else { return }
-            switch response {
-            case .alertFirstButtonReturn:  self.save(nil); doClose()
-            case .alertSecondButtonReturn: doClose()
-            default: break
-            }
-        }
+        guard grabbitDocument.hasImage, currentLibraryIndex >= 0 else { return }
+        stashCurrentEntry()
+        currentLibraryIndex = -1
+        selectedIndices.removeAll()
+        refreshThumbSelectionHighlights()
+        applyEmptyState()
     }
 
     // MARK: - NSWindowDelegate
@@ -2311,10 +2301,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             name: NSColorPanel.colorDidChangeNotification, object: nil)
         NotificationCenter.default.removeObserver(self,
             name: NSScrollView.didEndLiveMagnifyNotification, object: zoomScroll)
+        saveAllEntries()
         // Nil all document callbacks to break retain cycles.
         for doc in libraryDocuments {
             doc.onAnnotationsChanged = nil
             doc.onImageChanged       = nil
+            doc.onEdited             = nil
         }
         EditorWindowController.shared = nil
         NSApp.setActivationPolicy(.accessory)

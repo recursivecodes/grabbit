@@ -116,17 +116,24 @@ class GrabbitDocument: NSDocument {
     var zOrderCounter: Int = 0
     func nextZOrder() -> Int { zOrderCounter += 1; return zOrderCounter }
 
-    // Simple dirty flag — set on any mutation, cleared on save.
+    // Simple dirty flag: set on any change, cleared once it's written to the
+    // library. An undo is a change too: the disk holds the state before it.
     private(set) var isDirty: Bool = false
 
     override func updateChangeCount(_ change: NSDocument.ChangeType) {
         super.updateChangeCount(change)
         switch change {
-        case .changeDone, .changeRedone: isDirty = true
-        case .changeCleared, .changeUndone: isDirty = false
+        case .changeDone, .changeRedone, .changeUndone:
+            isDirty = true
+            onEdited?()
+        case .changeCleared:
+            isDirty = false
         default: break
         }
     }
+
+    /// Called after every change, so the editor can schedule an autosave.
+    var onEdited: (() -> Void)?
 
     // MARK: - Callbacks to the window controller
 
