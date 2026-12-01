@@ -46,7 +46,7 @@ fi
 TAG="v$VERSION"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "Tag $TAG already exists."
 BUILD_NUMBER=$(git rev-list --count HEAD)
-BASE="https://$CF_DOMAIN/$PREFIX"
+BASE="https://${DOWNLOAD_DOMAIN:-$CF_DOMAIN}/$PREFIX"
 echo "Releasing $VERSION ($REASON), build $BUILD_NUMBER"
 
 # ── Build + sign ─────────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@
 #
 # One-time setup: make setup (see README → Releasing).
 
-.PHONY: build run universal release release-dry version url infra infra-apply notary-setup setup clean help
+.PHONY: build run universal release release-dry version url infra infra-apply domain domain-apply notary-setup setup clean help
 
 # Dev builds use the release signing identity when release.local.env has one,
 # so Screen Recording permission carries over between dev and release builds.
@@ -37,7 +37,7 @@ version:
 # Prints the download page address (to share with the team).
 url:
 	@. ./release.local.env 2>/dev/null; \
-	if [ -n "$$CF_DOMAIN" ]; then echo "https://$$CF_DOMAIN/$$PREFIX/index.html"; \
+	if [ -n "$$CF_DOMAIN" ]; then echo "https://$${DOWNLOAD_DOMAIN:-$$CF_DOMAIN}/$$PREFIX/index.html"; \
 	else echo "Not set up yet: run make infra-apply."; fi
 
 # Shows what the one-time AWS setup would create; infra-apply creates it.
@@ -46,6 +46,13 @@ infra:
 
 infra-apply:
 	scripts/infra.sh --apply
+
+# Shows / applies serving downloads from DOWNLOAD_DOMAIN (our own hostname).
+domain:
+	scripts/domain.sh
+
+domain-apply:
+	scripts/domain.sh --apply
 
 # Stores notarization credentials in your keychain. notarytool asks for an
 # app-specific password (appleid.apple.com → Sign-In and Security).

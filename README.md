@@ -110,6 +110,7 @@ Releases are signed with a Developer ID certificate, notarized by Apple, and pub
 2. `make setup`, then edit `release.local.env` (git-ignored): set `SIGN_IDENTITY` to the certificate's name as `security find-identity -v -p codesigning` shows it, and `AWS_PROFILE`.
 3. `make notary-setup` stores notarization credentials in your keychain. It asks for your Apple ID, Team ID and an app-specific password from appleid.apple.com.
 4. `aws sso login --profile <profile>`, then `make infra` to preview the S3 bucket and CloudFront distribution, and `make infra-apply` to create them.
+5. Set `DOWNLOAD_DOMAIN` in `release.local.env` (a hostname whose DNS is in Route 53 in the same account), then `make domain` to preview and `make domain-apply` to add the certificate, CloudFront alias and DNS records. Chrome tends to block downloads from a bare `*.cloudfront.net` hostname as uncommon or dangerous.
 
 **Each release**
 
