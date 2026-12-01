@@ -1626,7 +1626,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     }
 
     @objc private func shapeBorderWeightChanged(_ s: NSSlider) {
-        grabbitDocument.shapeBorderWeight = CGFloat(s.doubleValue)
+        grabbitDocument.shapeBorderWeight = CGFloat(s.doubleValue.rounded())   // the label shows whole numbers
         shapeBorderWeightLabel.stringValue = fmt(grabbitDocument.shapeBorderWeight)
         annotationOverlay.currentBorderWeight = grabbitDocument.shapeBorderWeight
         annotationOverlay.updateSelectedShape(borderWeight: grabbitDocument.shapeBorderWeight)

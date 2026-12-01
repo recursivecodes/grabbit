@@ -631,7 +631,8 @@ class AnnotationOverlay: NSView {
             path.appendRoundedRect(r, xRadius: cr, yRadius: cr)
         }
         if fillColor.alphaComponent > 0 { fillColor.setFill(); path.fill() }
-        borderColor.setStroke(); path.lineWidth = borderWeight; path.stroke()
+        // A 0-width stroke would still draw a hairline, so skip it entirely.
+        if borderWeight > 0 { borderColor.setStroke(); path.lineWidth = borderWeight; path.stroke() }
         if selected {
             let selPath = NSBezierPath(rect: CGRect(x: r.minX-4, y: r.minY-4,
                                                     width: r.width+8, height: r.height+8))

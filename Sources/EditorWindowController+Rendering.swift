@@ -241,9 +241,11 @@ extension GrabbitDocument {
                 if shape.fillColor.alphaComponent > 0 {
                     shape.fillColor.setFill(); path.fill()
                 }
-                shape.borderColor.setStroke()
-                path.lineWidth = shape.borderWeight * scale
-                path.stroke()
+                if shape.borderWeight > 0 {   // a 0-width stroke would still draw a hairline
+                    shape.borderColor.setStroke()
+                    path.lineWidth = shape.borderWeight * scale
+                    path.stroke()
+                }
             })
         }
 
