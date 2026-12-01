@@ -1,0 +1,66 @@
+# Grabbit build and release.
+#
+#   make              dev build for this Mac (build/Grabbit.app)
+#   make run          dev build, then open it
+#   make release      sign, notarize and publish the next patch version
+#   make release VERSION=0.5.0
+#   make release-dry  everything except upload, tag and push
+#   make url          print the download page address
+#
+# One-time setup: make setup (see README → Releasing).
+
+.PHONY: build run universal release release-dry url infra infra-apply notary-setup setup clean help
+
+# Dev builds use the release signing identity when release.local.env has one,
+# so Screen Recording permission carries over between dev and release builds.
+LOCAL_ENV = if [ -f release.local.env ]; then set -a; . ./release.local.env; set +a; fi;
+
+build:
+	@$(LOCAL_ENV) bash build.sh
+
+run: build
+	open build/Grabbit.app
+
+universal:
+	@$(LOCAL_ENV) UNIVERSAL=1 bash build.sh
+
+release:
+	VERSION=$(VERSION) scripts/release.sh
+
+release-dry:
+	DRY_RUN=1 VERSION=$(VERSION) scripts/release.sh
+
+# Prints the download page address (to share with the team).
+url:
+	@. ./release.local.env 2>/dev/null; \
+	if [ -n "$$CF_DOMAIN" ]; then echo "https://$$CF_DOMAIN/$$PREFIX/index.html"; \
+	else echo "Not set up yet: run make infra-apply."; fi
+
+# Shows what the one-time AWS setup would create; infra-apply creates it.
+infra:
+	scripts/infra.sh
+
+infra-apply:
+	scripts/infra.sh --apply
+
+# Stores notarization credentials in your keychain. notarytool asks for an
+# app-specific password (appleid.apple.com → Sign-In and Security).
+notary-setup:
+	@test -f release.local.env || { echo "Run make setup first."; exit 1; }
+	@. ./release.local.env; \
+	read -p "Apple ID email: " APPLE_ID; \
+	read -p "Team ID (10 characters, developer.apple.com → Membership): " TEAM_ID; \
+	xcrun notarytool store-credentials "$${NOTARY_PROFILE:-grabbit-notary}" \
+		--apple-id "$$APPLE_ID" --team-id "$$TEAM_ID"
+
+setup:
+	@test -f release.local.env || cp release.local.env.example release.local.env
+	@echo "1. Edit release.local.env (SIGN_IDENTITY, AWS_PROFILE)."
+	@echo "2. make notary-setup"
+	@echo "3. aws sso login --profile <profile>; make infra (preview); make infra-apply"
+
+clean:
+	rm -rf build dist
+
+help:
+	@sed -n '1,10p' Makefile

@@ -1,4 +1,6 @@
 .DS_Store
 build/
 CHANGELOG.md
-release.sh
+/release.sh
+dist/
+release.local.env

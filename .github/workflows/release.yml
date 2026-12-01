@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     name: Build Grabbit.app
+    # Upstream's release job. The agilezulu fork releases with `make release`
+    # (scripts/release.sh) instead, so don't run it there on our tags.
+    if: github.repository == 'recursivecodes/grabbit'
     runs-on: macos-latest
     permissions:
       contents: write

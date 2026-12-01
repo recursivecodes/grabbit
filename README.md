@@ -102,12 +102,24 @@ That's it. The build script will automatically find and use the certificate on e
 
 ### Releasing
 
-Push a version tag to trigger the GitHub Actions workflow, which builds the app and publishes a release with `Grabbit.zip` attached:
+Releases are signed with a Developer ID certificate, notarized by Apple, and published to an S3 bucket behind CloudFront, with a download page and an update feed. Running copies check the feed at launch and every 6 hours, and show **Update Available** in the menu bar menu when there's a newer version.
+
+**One-time setup**
+
+1. Install a **Developer ID Application** certificate in your keychain (Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application).
+2. `make setup`, then edit `release.local.env` (git-ignored): set `SIGN_IDENTITY` to the certificate's name as `security find-identity -v -p codesigning` shows it, and `AWS_PROFILE`.
+3. `make notary-setup` stores notarization credentials in your keychain. It asks for your Apple ID, Team ID and an app-specific password from appleid.apple.com.
+4. `aws sso login --profile <profile>`, then `make infra` to preview the S3 bucket and CloudFront distribution, and `make infra-apply` to create them.
+
+**Each release**
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+make release                 # next patch version, e.g. 0.4.0 → 0.4.1
+make release VERSION=0.5.0   # or a specific version
+make release-dry             # build, sign and notarize only: no upload, tag or push
 ```
+
+`make release` builds a universal (Apple Silicon + Intel) app, signs and notarizes it, uploads the zip, `latest.json`, `releases.json` and `index.html`, then tags the commit `vX.Y.Z` and pushes the branch and tag to `origin`. Release notes are the commit subjects since the previous tag. It needs a clean working tree on the `mine` branch.
 
 ---
 
