@@ -5,7 +5,7 @@ import AppKit
 // named port that only the first instance can claim.
 import Foundation
 
-let portName = "com.grabbit.app.single-instance" as CFString
+let portName = "com.agilezulu.grabbit.single-instance" as CFString
 var port = CFMessagePortCreateLocal(nil, portName, nil, nil, nil)
 if port == nil {
     // Port already claimed — another instance is running. Exit immediately.

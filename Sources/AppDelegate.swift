@@ -27,6 +27,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
             self.checkForUpdates()
         }
+        // It lives in the menu bar for days, so look again now and then too.
+        Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
+            self?.checkForUpdates()
+        }
     }
 
     // MARK: - Menu bar
@@ -164,27 +168,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
 
     // MARK: - Update check
 
+    /// Looks for a newer release in the feed named by `GrabbitUpdateURL` in
+    /// Info.plist (set by the release build; dev builds have none and skip
+    /// this). The feed is a small JSON file:
+    ///   {"version": "0.4.1", "page": "https://…/index.html", "url": "https://…/Grabbit-0.4.1.zip"}
     private func checkForUpdates() {
-        guard let url = URL(string: "https://api.github.com/repos/recursivecodes/grabbit/releases/latest") else { return }
+        guard let feed = Bundle.main.object(forInfoDictionaryKey: "GrabbitUpdateURL") as? String,
+              !feed.isEmpty, let url = URL(string: feed) else { return }
 
-        var request = URLRequest(url: url)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 10
 
         URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
             guard let self,
                   let data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String,
-                  let releaseURL = json["html_url"] as? String else { return }
+                  let latest = json["version"] as? String,
+                  let link = (json["page"] as? String) ?? (json["url"] as? String) else { return }
 
-            let latest  = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
             let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-
             guard self.isVersion(latest, newerThan: current) else { return }
 
             DispatchQueue.main.async {
-                self.latestReleaseURL = releaseURL
+                self.latestReleaseURL = link
                 self.showUpdateMenuItem(version: latest)
             }
         }.resume()
