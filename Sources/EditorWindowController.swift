@@ -1060,7 +1060,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     // MARK: - Flatten
 
-    /// "Flatten Selected": merge the selected items into one image layer.
+    /// "Merge Selected into Layer": merge the selected items into one image layer.
     @objc func flattenSelectedToLayer(_ sender: Any?) {
         annotationOverlay.finalizeEditing()
         let ids = annotationOverlay.selectedAnnotationIDs
@@ -1071,7 +1071,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.selectImageLayer(id: layerID)
     }
 
-    /// "Flatten": bake the selected items into the screenshot.
+    /// "Flatten Selected": bake the selected items into the screenshot.
+    /// Only the selected items are baked. Anything left unbaked stays an
+    /// annotation above the screenshot, so an item that was beneath the
+    /// selection and overlaps it will now draw on top of it.
     @objc func flattenSelected(_ sender: Any?) {
         annotationOverlay.finalizeEditing()
         let ids = annotationOverlay.selectedAnnotationIDs

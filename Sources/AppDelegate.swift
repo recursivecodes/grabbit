@@ -67,9 +67,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
                          action: Selector(("copySelectionToLayer:")), keyEquivalent: "j")
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Flatten Selected",
-                         action: Selector(("flattenSelectedToLayer:")), keyEquivalent: "e")
-        editMenu.addItem(withTitle: "Flatten",
-                         action: Selector(("flattenSelected:")), keyEquivalent: "")
+                         action: Selector(("flattenSelected:")), keyEquivalent: "e")
+        let merge = editMenu.addItem(withTitle: "Merge Selected into Layer",
+                                     action: Selector(("flattenSelectedToLayer:")), keyEquivalent: "e")
+        merge.keyEquivalentModifierMask = [.command, .option]
         editMenu.addItem(withTitle: "Flatten All",
                          action: Selector(("flattenAll:")), keyEquivalent: "E")
         editItem.submenu = editMenu

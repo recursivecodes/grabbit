@@ -153,13 +153,13 @@ Crop and resize change the screenshot itself; saving writes that change back to 
 
 ### Flattening
 
-Right-click (or use the **Edit** menu) to merge layers:
+Right-click (or use the **Edit** menu) to flatten or merge:
 
-- **Flatten Selected** (⌘E) — merges the selected items, in z-order, into a single movable image layer
-- **Flatten** — bakes the selected items into the screenshot
+- **Flatten Selected** (⌘E) — bakes the selected items into the screenshot
+- **Merge Selected into Layer** (⌥⌘E) — merges the selected items, in z-order, into a single movable image layer
 - **Flatten All** (⇧⌘E) — bakes every annotation and layer into the screenshot
 
-All three can be undone. Like crop and resize, Flatten and Flatten All change the screenshot itself, so saving writes the result back to the library image.
+All three can be undone. Like crop and resize, Flatten Selected and Flatten All change the screenshot itself, so saving writes the result back to the library image.
 
 ### Adjusting effects
 

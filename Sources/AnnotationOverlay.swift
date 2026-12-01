@@ -2523,10 +2523,10 @@ class AnnotationOverlay: NSView {
     private func addFlattenItems(to menu: NSMenu) {
         menu.addItem(.separator())
         let items: [(String, String, String)] = [
-            ("Flatten Selected", "flattenSelectedToLayer:",
-             "Merge the selected items, in z-order, into one movable image layer"),
-            ("Flatten", "flattenSelected:",
+            ("Flatten Selected", "flattenSelected:",
              "Bake the selected items into the screenshot"),
+            ("Merge Selected into Layer", "flattenSelectedToLayer:",
+             "Merge the selected items, in z-order, into one movable image layer"),
             ("Flatten All", "flattenAll:",
              "Bake every annotation and layer into the screenshot"),
         ]
