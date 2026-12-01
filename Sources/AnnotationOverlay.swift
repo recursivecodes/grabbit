@@ -253,6 +253,7 @@ class AnnotationOverlay: NSView {
         case newArrow(start: CGPoint, current: CGPoint)
         case movingArrowWhole(id: UUID, origStart: CGPoint, origEnd: CGPoint, lastLoc: CGPoint)
         case movingArrowTail(id: UUID, origStart: CGPoint)
+        case movingArrowHead(id: UUID)
         case movingText(id: UUID, origPos: CGPoint, lastLoc: CGPoint)
         case newShape(start: CGPoint, current: CGPoint)
         case movingShapeWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
@@ -323,7 +324,8 @@ class AnnotationOverlay: NSView {
             let a = arrow
             let drawStart: CGPoint
             let drawEnd:   CGPoint
-            if (dragState.isMovingArrow(id: a.id) || dragState.isMovingArrowTail(id: a.id)),
+            if (dragState.isMovingArrow(id: a.id) || dragState.isMovingArrowTail(id: a.id)
+                || dragState.isMovingArrowHead(id: a.id)),
                let ls = liveDragArrowStart, let le = liveDragArrowEnd {
                 drawStart = toView(ls); drawEnd = toView(le)
             } else {
@@ -333,6 +335,7 @@ class AnnotationOverlay: NSView {
                 self.renderArrow(from: drawStart, to: drawEnd, weight: a.weight, color: a.color)
                 if self.selectedArrowID == a.id {
                     self.drawArrowTailHandle(at: drawStart)
+                    self.drawArrowTailHandle(at: drawEnd)    // the tip can be dragged too
                 }
             })
         }
@@ -1057,6 +1060,9 @@ class AnnotationOverlay: NSView {
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
         if hitBalloonTailHandle(at: pt) != nil { return .pointingHand }
+        if let id = selectedArrowID, hitArrowTail(at: pt) == id || hitSelectedArrowHead(at: pt) != nil {
+            return .pointingHand
+        }
         // Inside the region selection: it can be dragged to copy it.
         // Inside the region selection: drag to copy it, ⌘-drag to cut it.
         if let sel = selectionRect, normRectToView(sel).standardized.contains(pt) {
@@ -1228,6 +1234,13 @@ class AnnotationOverlay: NSView {
         return nil
     }
 
+    /// The selected arrow, if `pt` is on its tip handle.
+    private func hitSelectedArrowHead(at pt: CGPoint) -> Arrow? {
+        guard let id = selectedArrowID, let a = arrows.first(where: { $0.id == id }) else { return nil }
+        let tip = toView(a.end)
+        return hypot(pt.x - tip.x, pt.y - tip.y) <= handleRadius ? a : nil
+    }
+
     /// Returns the arrow whose body is within a few points of `pt`, or nil.
     /// Checks in descending z-order so the topmost arrow wins.
     private func hitArrowBody(at pt: CGPoint) -> UUID? {
@@ -1275,6 +1288,14 @@ class AnnotationOverlay: NSView {
         if let selID = selectedArrowID, hitArrowTail(at: loc) == selID,
            let arrow = arrows.first(where: { $0.id == selID }) {
             dragState = .movingArrowTail(id: selID, origStart: arrow.start)
+            liveDragArrowStart = arrow.start
+            liveDragArrowEnd   = arrow.end
+            dragAnchor = loc
+            return true
+        }
+        // Arrow tip handle (only when an arrow is already selected).
+        if let arrow = hitSelectedArrowHead(at: loc) {
+            dragState = .movingArrowHead(id: arrow.id)
             liveDragArrowStart = arrow.start
             liveDragArrowEnd   = arrow.end
             dragAnchor = loc
@@ -1836,9 +1857,20 @@ class AnnotationOverlay: NSView {
             dragState = .movingArrowWhole(id: id, origStart: origStart,
                                           origEnd: origEnd, lastLoc: loc)
 
-        case .movingArrowTail(let id, let origStart):
-            _ = origStart
-            liveDragArrowStart = toNorm(clamped)
+        case .movingArrowTail:
+            // ⇧ keeps the arrow horizontal / vertical, as when drawing one.
+            var p = clamped
+            if shiftDown, let e = liveDragArrowEnd.map(toView) {
+                if abs(p.x - e.x) > abs(p.y - e.y) { p.y = e.y } else { p.x = e.x }
+            }
+            liveDragArrowStart = toNorm(p)
+
+        case .movingArrowHead:
+            var p = clamped
+            if shiftDown, let s = liveDragArrowStart.map(toView) {
+                if abs(p.x - s.x) > abs(p.y - s.y) { p.y = s.y } else { p.x = s.x }
+            }
+            liveDragArrowEnd = toNorm(p)
 
         case .movingText(let id, let origPos, let lastLoc):
             let r = imageDisplayRect
@@ -2110,7 +2142,7 @@ class AnnotationOverlay: NSView {
                 start: CGPoint(x: origStart.x + totalDX, y: origStart.y + totalDY),
                 end:   CGPoint(x: origEnd.x   + totalDX, y: origEnd.y   + totalDY))
 
-        case .movingArrowTail(let id, _):
+        case .movingArrowTail(let id, _), .movingArrowHead(let id):
             if let ls = liveDragArrowStart, let le = liveDragArrowEnd {
                 document?.updateArrow(id: id, start: ls, end: le)
             }
@@ -2822,6 +2854,10 @@ class AnnotationOverlay: NSView {
 fileprivate extension AnnotationOverlay.DragState {
     func isMovingArrow(id: UUID) -> Bool {
         if case .movingArrowWhole(let aid, _, _, _) = self { return aid == id }
+        return false
+    }
+    func isMovingArrowHead(id: UUID) -> Bool {
+        if case .movingArrowHead(let aid) = self { return aid == id }
         return false
     }
     func isMovingArrowTail(id: UUID) -> Bool {
