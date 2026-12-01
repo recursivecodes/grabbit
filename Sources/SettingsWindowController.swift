@@ -186,7 +186,7 @@ class SettingsWindowController: NSWindowController {
         resizeRecorder     = makeRecorder(currentToolShortcuts.resize)
         resizeRecorder.onConfigChanged = { [weak self] cfg in guard let self else { return }; self.currentToolShortcuts.resize = cfg }
 
-        let ocrLabel       = makeRowLabel("Extract Text")
+        let ocrLabel       = makeRowLabel("OCR")
         ocrRecorder        = makeRecorder(currentToolShortcuts.ocr)
         ocrRecorder.onConfigChanged = { [weak self] cfg in guard let self else { return }; self.currentToolShortcuts.ocr = cfg }
 

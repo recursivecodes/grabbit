@@ -233,18 +233,18 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cv.translatesAutoresizingMaskIntoConstraints = false
 
         // ── Toolbar buttons ──────────────────────────────────────────────────────
-        let arrowBtn      = makeToolButton("Arrow")
-        let textBtn       = makeToolButton("Text")
-        let shapeBtn      = makeToolButton("Shape")
-        let cropBtn       = makeToolButton("Crop")
-        let resizeBtn     = makeToolButton("Resize")
-        let ocrBtn        = makeToolButton("Extract Text")
-        let selectBtn     = makeToolButton("Selection")
-        let blurBtn       = makeToolButton("Blur")
-        let highlightBtn  = makeToolButton("Highlight")
-        let spotlightBtn  = makeToolButton("Spotlight")
-        let stepBtn       = makeToolButton("Step")
-        let balloonBtn    = makeToolButton("Balloon")
+        let arrowBtn      = makeToolButton("Arrow",     symbol: "arrow.up.right")
+        let textBtn       = makeToolButton("Text",      symbol: "textformat")
+        let shapeBtn      = makeToolButton("Shape",     symbol: "square.on.circle")
+        let cropBtn       = makeToolButton("Crop",      symbol: "crop")
+        let resizeBtn     = makeToolButton("Resize",    symbol: "arrow.up.left.and.arrow.down.right")
+        let ocrBtn        = makeToolButton("OCR",       symbol: "text.viewfinder")
+        let selectBtn     = makeToolButton("Selection", symbol: "rectangle.dashed")
+        let blurBtn       = makeToolButton("Blur",      symbol: "aqi.medium")
+        let highlightBtn  = makeToolButton("Highlight", symbol: "highlighter")
+        let spotlightBtn  = makeToolButton("Spotlight", symbol: "flashlight.on.fill")
+        let stepBtn       = makeToolButton("Step",      symbol: "1.circle")
+        let balloonBtn    = makeToolButton("Balloon",   symbol: "bubble.left")
         cropBtn.toolTip       = "Crop image"
         resizeBtn.toolTip     = "Resize image"
         ocrBtn.toolTip        = "Drag a region to extract text (OCR)"
@@ -255,28 +255,18 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         stepBtn.toolTip       = "Place numbered step badges (click to place, auto-numbered)"
         balloonBtn.toolTip    = "Speech / callout balloon with text and draggable tails"
 
-        let toolsStack = NSStackView(views: [cropBtn, resizeBtn, ocrBtn, selectBtn, arrowBtn, textBtn, balloonBtn, shapeBtn, blurBtn, highlightBtn, spotlightBtn, stepBtn])
-        toolsStack.orientation = .horizontal
-        toolsStack.spacing = 6
+        // Buttons that don't fit move into a "»" menu at the end of the row.
+        let toolsStack = OverflowToolbar(buttons: [
+            selectBtn, shapeBtn, balloonBtn, arrowBtn, textBtn, highlightBtn, stepBtn,
+            spotlightBtn, ocrBtn, blurBtn, resizeBtn, cropBtn])
         toolsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let zoomOutBtn = NSButton(title: "−", target: nil, action: nil)
-        zoomOutBtn.bezelStyle = .rounded; zoomOutBtn.controlSize = .small
-        zoomOutBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        let zoomInBtn = NSButton(title: "+", target: nil, action: nil)
-        zoomInBtn.bezelStyle = .rounded; zoomInBtn.controlSize = .small
-        zoomInBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        let zl = NSTextField(labelWithString: "100%")
-        zl.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        zl.alignment = .center
-        zl.translatesAutoresizingMaskIntoConstraints = false
-        zl.widthAnchor.constraint(equalToConstant: 44).isActive = true
-
-        let zoomStack = NSStackView(views: [zoomOutBtn, zl, zoomInBtn])
-        zoomStack.orientation = .horizontal; zoomStack.spacing = 4
+        // Zoom −/+ and the % as one tile, styled like the tool buttons.
+        let zoomStack = ZoomTile(frame: .zero)
         zoomStack.translatesAutoresizingMaskIntoConstraints = false
+        let zoomOutBtn = zoomStack.zoomOutButton
+        let zoomInBtn  = zoomStack.zoomInButton
+        let zl         = zoomStack.percentLabel
 
         let toolbarBg = NSVisualEffectView()
         toolbarBg.material = .windowBackground; toolbarBg.blendingMode = .withinWindow
@@ -325,7 +315,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         thumbBg.state = .active
         thumbBg.translatesAutoresizingMaskIntoConstraints = false
 
-        let tbH: CGFloat = 44
+        let tbH: CGFloat = 58
         cv.addSubview(toolbarBg); cv.addSubview(toolbarSep)
         cv.addSubview(zs); cv.addSubview(toolsStack); cv.addSubview(zoomStack)
         cv.addSubview(thumbBg); cv.addSubview(thumbSep); cv.addSubview(tScroll)
@@ -354,7 +344,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             thumbBg.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
             thumbBg.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
             thumbBg.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
-            toolsStack.centerXAnchor.constraint(equalTo: cv.centerXAnchor),
+            toolsStack.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 12),
+            toolsStack.trailingAnchor.constraint(equalTo: zoomStack.leadingAnchor, constant: -12),
             toolsStack.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),
             zoomStack.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -12),
             zoomStack.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),

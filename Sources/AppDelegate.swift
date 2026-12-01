@@ -331,7 +331,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         toolMenuItems = [
             addTool("Crop",         action: #selector(EditorWindowController.activateCropTool(_:)),      config: sc.crop),
             addTool("Resize",       action: #selector(EditorWindowController.activateResizeTool(_:)),    config: sc.resize),
-            addTool("Extract Text", action: #selector(EditorWindowController.activateOCRTool(_:)),       config: sc.ocr),
+            addTool("OCR (Extract Text)", action: #selector(EditorWindowController.activateOCRTool(_:)),       config: sc.ocr),
             addTool("Selection",    action: #selector(EditorWindowController.activateSelectTool(_:)),    config: sc.select),
         ]
         menu.addItem(.separator())
