@@ -2427,110 +2427,47 @@ class AnnotationOverlay: NSView {
             addFlattenItems(to: menu)
             return menu
         }
-        // Otherwise right-clicking an item makes it the only selection.
-        if hitID != nil { clearAllSelections() }
-
-        // Balloon hit? (topmost first)
-        for b in balloons.sorted(by: { $0.zOrder > $1.zOrder }) where balloonHit(b, at: loc) {
+        // Otherwise right-clicking an item makes it the only selection. The item
+        // is the topmost one under the pointer (by z-order, like clicking) —
+        // not the first match by type, which could act on an item underneath.
+        if let hitID {
             clearAllSelections()
-            selectedBalloonID = b.id; needsDisplay = true
-            for (title, sel) in [("Edit Text", #selector(editSelectedBalloon(_:))),
-                                 ("Add Tail", #selector(addTailToSelectedBalloon(_:))),
-                                 ("Delete Balloon", #selector(deleteSelectedItem(_:)))] {
-                let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            setPrimarySelection(hitID)
+            needsDisplay = true
+            func add(_ title: String, _ action: Selector) {
+                let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
                 item.target = self; menu.addItem(item)
+            }
+            if balloons.contains(where: { $0.id == hitID }) {
+                add("Edit Text", #selector(editSelectedBalloon(_:)))
+                add("Add Tail", #selector(addTailToSelectedBalloon(_:)))
+                add("Delete Balloon", #selector(deleteSelectedItem(_:)))
+            } else if textAnnotations.contains(where: { $0.id == hitID }) {
+                add("Edit Text", #selector(editSelectedText(_:)))
+                add("Delete Text", #selector(deleteSelectedItem(_:)))
+            } else {
+                let kind: String
+                if arrows.contains(where: { $0.id == hitID })           { kind = "Arrow" }
+                else if shapes.contains(where: { $0.id == hitID })      { kind = "Shape" }
+                else if blurRegions.contains(where: { $0.id == hitID }) { kind = "Blur" }
+                else if highlights.contains(where: { $0.id == hitID })  { kind = "Highlight" }
+                else if spotlights.contains(where: { $0.id == hitID })  { kind = "Spotlight" }
+                else if stepBadges.contains(where: { $0.id == hitID })  { kind = "Step" }
+                else                                                     { kind = "Image Layer" }
+                add("Delete \(kind)", #selector(deleteSelectedItem(_:)))
             }
             addArrangeItems(to: menu)
             return menu
         }
-
-        // Image layer hit? (topmost first)
-        for layer in imageLayers.sorted(by: { $0.zOrder > $1.zOrder }) {
-            if viewRect(for: layer.rect).standardized.contains(loc) {
-                clearAllSelections()
-                selectedImageLayerID = layer.id; needsDisplay = true
-                let del = NSMenuItem(title: "Delete Image Layer", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
-        }
-
-        // Arrow hit?
-        if let id = hitArrowBody(at: loc) ?? hitArrowTail(at: loc) {
+        // An arrow's tail handle sits past the end of its body.
+        if let id = hitArrowTail(at: loc) {
+            clearAllSelections()
             selectedArrowID = id; needsDisplay = true
             let del = NSMenuItem(title: "Delete Arrow", action: #selector(deleteSelectedItem(_:)),
                                  keyEquivalent: "")
             del.target = self; menu.addItem(del)
             addArrangeItems(to: menu)
             return menu
-        }
-        // Text hit?
-        for ann in textAnnotations.reversed() {
-            if textHitRect(ann).contains(loc) {
-                selectedTextID = ann.id; needsDisplay = true
-                let edit = NSMenuItem(title: "Edit Text", action: #selector(editSelectedText(_:)),
-                                      keyEquivalent: "")
-                edit.target = self; menu.addItem(edit)
-                let del = NSMenuItem(title: "Delete Text", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
-        }
-        // Shape / blur / highlight hit?
-        for shape in shapes.sorted(by: { $0.zOrder > $1.zOrder }) {
-            if viewRect(for: shape.rect).standardized.contains(loc) {
-                selectedShapeID = shape.id; needsDisplay = true
-                let del = NSMenuItem(title: "Delete Shape", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
-        }
-        for region in blurRegions.sorted(by: { $0.zOrder > $1.zOrder }) {
-            if viewRect(for: region.rect).standardized.contains(loc) {
-                selectedBlurID = region.id; needsDisplay = true
-                let del = NSMenuItem(title: "Delete Blur", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
-        }
-        for h in highlights.sorted(by: { $0.zOrder > $1.zOrder }) {
-            if viewRect(for: h.rect).standardized.contains(loc) {
-                selectedHighlightID = h.id; needsDisplay = true
-                let del = NSMenuItem(title: "Delete Highlight", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
-        }
-        for s in spotlights.sorted(by: { $0.zOrder > $1.zOrder }) {
-            if viewRect(for: s.rect).standardized.contains(loc) {
-                selectedSpotlightID = s.id; needsDisplay = true
-                let del = NSMenuItem(title: "Delete Spotlight", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
-        }
-        for badge in stepBadges.sorted(by: { $0.zOrder > $1.zOrder }) {
-            let center = toView(badge.center)
-            if hypot(loc.x - center.x, loc.y - center.y) <= badge.diameter / 2 + 4 {
-                selectedStepID = badge.id; needsDisplay = true
-                let del = NSMenuItem(title: "Delete Step", action: #selector(deleteSelectedItem(_:)),
-                                     keyEquivalent: "")
-                del.target = self; menu.addItem(del)
-                addArrangeItems(to: menu)
-                return menu
-            }
         }
         // Generic copy option.
         let copy = NSMenuItem(title: "Copy Image", action: #selector(copyImageAction(_:)),
@@ -2600,19 +2537,27 @@ class AnnotationOverlay: NSView {
         }
     }
 
-    @objc private func bringForward(_ sender: Any?) {
-        guard let id = selectedAnnotationID(), let doc = document else { return }
-        var pairs = doc.allZOrderPairs()
-        guard let idx = pairs.firstIndex(where: { $0.id == id }), idx < pairs.count - 1 else { return }
-        pairs.swapAt(idx, idx + 1)
-        doc.setZOrders(pairs.enumerated().map { (id: $0.element.id, z: $0.offset) })
-    }
+    /// Bring Forward / Send Backward move the item past the next item above /
+    /// below it that it actually overlaps, so every step makes a visible
+    /// difference (swapping with a far-away neighbour in the stack did nothing
+    /// you could see).
+    @objc private func bringForward(_ sender: Any?) { stepZOrder(up: true) }
+    @objc private func sendBackward(_ sender: Any?) { stepZOrder(up: false) }
 
-    @objc private func sendBackward(_ sender: Any?) {
-        guard let id = selectedAnnotationID(), let doc = document else { return }
+    private func stepZOrder(up: Bool) {
+        guard let id = selectedAnnotationID(), let doc = document,
+              let mine = viewBounds(of: id) else { return }
         var pairs = doc.allZOrderPairs()
-        guard let idx = pairs.firstIndex(where: { $0.id == id }), idx > 0 else { return }
-        pairs.swapAt(idx, idx - 1)
+        guard let idx = pairs.firstIndex(where: { $0.id == id }) else { return }
+        let others = up ? Array(pairs.indices.filter { $0 > idx })
+                        : Array(pairs.indices.filter { $0 < idx }.reversed())
+        guard let target = others.first(where: { i in
+            viewBounds(of: pairs[i].id).map { $0.intersects(mine) } ?? false
+        }) else { NSSound.beep(); return }   // nothing above / below it overlaps
+        // Inserting at `target` lands just above it (up: after removal it sits
+        // at target - 1) or just below it (down: its index is unchanged).
+        let item = pairs.remove(at: idx)
+        pairs.insert(item, at: target)
         doc.setZOrders(pairs.enumerated().map { (id: $0.element.id, z: $0.offset) })
     }
 
