@@ -1094,10 +1094,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             // Our own copy, same document: paste near where it came from, nudged so it's visible.
             let nudge = CGSize(width: 12 / max(1, annotationOverlay.imageDisplayRect.width),
                                height: 12 / max(1, annotationOverlay.imageDisplayRect.height))
-            let rect = CGRect(x: min(last.rect.minX + nudge.width,  max(0, 1 - last.rect.width)),
-                              y: max(last.rect.minY - nudge.height, 0),
-                              width: last.rect.width, height: last.rect.height)
-            addImageLayer(last.image, rect: rect)
+            addImageLayer(last.image, rect: PastePlacement.nearOriginal(last.rect, nudge: nudge))
             return
         }
         // Our region copy from another document (pixel-exact, no PNG round-trip),
@@ -1105,13 +1102,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         guard let image = last?.image
                 ?? NSImage(pasteboard: pb)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { NSSound.beep(); return }
-        // 1 image pixel = 1 base pixel, scaled down (keeping aspect) if it
-        // wouldn't fit, then centred.
-        var w = CGFloat(image.width) / baseSize.width
-        var h = CGFloat(image.height) / baseSize.height
-        let fit = min(1, 0.9 / max(w, h))
-        w *= fit; h *= fit
-        addImageLayer(image, rect: CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h))
+        addImageLayer(image, rect: PastePlacement.centred(
+            pixelSize: CGSize(width: image.width, height: image.height), in: baseSize))
     }
 
     /// Edit › Copy to New Layer (⌘J): duplicates the selected region in place as

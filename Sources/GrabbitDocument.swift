@@ -135,6 +135,26 @@ class GrabbitDocument: NSDocument {
     /// Called after every change, so the editor can schedule an autosave.
     var onEdited: (() -> Void)?
 
+    /// What a library save writes: the annotation sidecar, plus the base image
+    /// when its pixels changed (crop, resize, cut).
+    struct SaveSnapshot {
+        let annotations: GrabbitDocumentData
+        let newBaseImage: CGImage?
+    }
+
+    /// Takes what a save must write and marks the document saved, or returns
+    /// nil when nothing changed since the last save. Call on the main thread;
+    /// the snapshot itself is safe to write from any thread.
+    func takeSaveSnapshot() -> SaveSnapshot? {
+        guard isDirty, hasImage else { return nil }
+        let snapshot = SaveSnapshot(
+            annotations: encodeAnnotations(),
+            newBaseImage: baseImageModified ? pixelExactCGImage(currentImage) : nil)
+        baseImageModified = false
+        updateChangeCount(.changeCleared)
+        return snapshot
+    }
+
     // MARK: - Callbacks to the window controller
 
     /// Called after any model mutation so the overlay can redraw.

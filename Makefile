@@ -2,6 +2,7 @@
 #
 #   make              dev build for this Mac (build/Grabbit.app)
 #   make run          dev build, then open it
+#   make test         run the tests (app logic + release scripts)
 #   make release      sign, notarize and publish the next version (worked out from commits)
 #   make release VERSION=0.5.0
 #   make version      show the next version and why, without building
@@ -10,7 +11,7 @@
 #
 # One-time setup: make setup (see README → Releasing).
 
-.PHONY: build run universal release release-dry version url infra infra-apply domain domain-apply notary-setup setup clean help
+.PHONY: build run test test-app test-scripts universal release release-dry version url infra infra-apply domain domain-apply notary-setup setup clean help
 
 # Dev builds use the release signing identity when release.local.env has one,
 # so Screen Recording permission carries over between dev and release builds.
@@ -21,6 +22,16 @@ build:
 
 run: build
 	open build/Grabbit.app
+
+# Tests: the app's logic (Swift Testing, via Package.swift) and the release
+# scripts (Python unittest). `make release` runs these first.
+test: test-app test-scripts
+
+test-app:
+	swift test
+
+test-scripts:
+	python3 -m unittest discover -s Tests/scripts
 
 universal:
 	@$(LOCAL_ENV) UNIVERSAL=1 bash build.sh
@@ -71,7 +82,7 @@ setup:
 	@echo "3. aws sso login --profile <profile>; make infra (preview); make infra-apply"
 
 clean:
-	rm -rf build dist
+	rm -rf build dist .build
 
 help:
-	@sed -n '1,11p' Makefile
+	@sed -n '1,12p' Makefile

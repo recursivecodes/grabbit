@@ -33,6 +33,9 @@ xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
     || die "No notary credentials '$NOTARY_PROFILE'. Run: make notary-setup"
 aws sts get-caller-identity >/dev/null 2>&1 || die "Not signed in to AWS. Run: aws sso login --profile $AWS_PROFILE"
 
+step "Testing"
+make test || die "Tests failed; not releasing."
+
 # The last release on this branch (tags fetched from elsewhere don't count).
 LAST_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
 if [ -z "${VERSION:-}" ]; then

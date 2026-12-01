@@ -181,14 +181,10 @@ extension EditorWindowController {
     func persistEntry(at index: Int, thumbnail: Bool) {
         guard index >= 0, index < libraryDocuments.count, index < libraryEntries.count else { return }
         let doc = libraryDocuments[index]
-        guard doc.isDirty, doc.hasImage else { return }
+        guard let snapshot = doc.takeSaveSnapshot() else { return }
         let url = libraryEntries[index].libraryURL
 
         // CGImage is immutable and thread-safe; NSImage is not, so extract it here.
-        let docData = doc.encodeAnnotations()
-        let newBaseCG: CGImage? = doc.baseImageModified ? doc.pixelExactCGImage(doc.currentImage) : nil
-        doc.baseImageModified = false
-        doc.updateChangeCount(.changeCleared)
         var renderedCG: CGImage?, renderedSize = NSSize.zero
         if thumbnail {
             let rendered = doc.rendered(displayWidth: captureView.bounds.width)
@@ -197,8 +193,8 @@ extension EditorWindowController {
         }
 
         LibraryManager.shared.io.async { [weak self] in
-            if let newBaseCG { LibraryManager.shared.overwriteImage(newBaseCG, at: url) }
-            LibraryManager.shared.updateSidecar(for: url, data: docData)
+            if let base = snapshot.newBaseImage { LibraryManager.shared.overwriteImage(base, at: url) }
+            LibraryManager.shared.updateSidecar(for: url, data: snapshot.annotations)
             guard let thumb = renderedCG.map({
                 LibraryManager.shared.makeThumbnailCG($0, originalSize: renderedSize)
             }) else { return }

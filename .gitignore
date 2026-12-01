@@ -5,3 +5,4 @@ CHANGELOG.md
 dist/
 release.local.env
 __pycache__/
+.build/
