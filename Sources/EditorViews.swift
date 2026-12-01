@@ -42,6 +42,66 @@ class CanvasView: NSView {
     }
 }
 
+// MARK: - Checkerboard (makes transparent pixels visible)
+
+/// Fills `rect` (clipped to `clip`) with a grey/white checkerboard whose squares
+/// line up with `rect`'s origin, so every caller draws the same grid.
+/// The squares are filled directly (not via a pattern image) so there are no
+/// seams between tiles at Retina scale or when zoomed.
+func drawCheckerboard(in rect: CGRect, clippedTo clip: CGRect? = nil) {
+    let area = clip.map { rect.intersection($0) } ?? rect
+    guard !area.isNull, area.width > 0, area.height > 0,
+          let ctx = NSGraphicsContext.current?.cgContext else { return }
+    let s: CGFloat = 8
+    ctx.saveGState()
+    ctx.clip(to: area)
+    ctx.setShouldAntialias(false)
+    ctx.setFillColor(NSColor(white: 1, alpha: 1).cgColor)
+    ctx.fill(area)
+    // Only the squares that touch `area`.
+    let c0 = Int(floor((area.minX - rect.minX) / s)), c1 = Int(ceil((area.maxX - rect.minX) / s))
+    let r0 = Int(floor((area.minY - rect.minY) / s)), r1 = Int(ceil((area.maxY - rect.minY) / s))
+    var squares: [CGRect] = []
+    squares.reserveCapacity(max(0, (c1 - c0) * (r1 - r0) / 2 + 1))
+    for row in r0..<max(r0, r1) {
+        var col = c0 + ((c0 + row) & 1 == 0 ? 0 : 1)   // grey where (row + col) is even
+        while col < c1 {
+            squares.append(CGRect(x: rect.minX + CGFloat(col) * s, y: rect.minY + CGFloat(row) * s,
+                                  width: s, height: s))
+            col += 2
+        }
+    }
+    ctx.setFillColor(NSColor(white: 0.8, alpha: 1).cgColor)
+    ctx.fill(squares)
+    ctx.restoreGState()
+}
+
+/// Sits behind the screenshot and draws a checkerboard where the image is,
+/// so transparent areas (e.g. after a cut) are visible. Display only.
+final class CheckerboardView: NSView {
+    weak var imageView: NSImageView?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        layerContentsRedrawPolicy = .duringViewResize
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let iv = imageView, let img = iv.image else { return }
+        let r = EditorWindowController.imageDisplayRect(for: img, in: iv)
+        drawCheckerboard(in: convert(r, from: iv), clippedTo: dirtyRect)
+    }
+}
+
+/// NSImageView that tells its checkerboard backdrop to redraw when the image changes.
+final class CheckeredImageView: NSImageView {
+    weak var checkerboard: NSView?
+    override var image: NSImage? {
+        didSet { checkerboard?.needsDisplay = true }
+    }
+}
+
 // MARK: - CGPoint clamp helper
 
 extension CGPoint {

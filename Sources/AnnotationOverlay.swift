@@ -315,8 +315,8 @@ class AnnotationOverlay: NSView {
         // While cutting, show the area being lifted as already empty (under
         // the annotations, which stay where they are).
         if case .liftingSelection(let rect, _, _?, true) = dragState {
-            NSColor.underPageBackgroundColor.setFill()
-            normRectToView(rect).standardized.intersection(imageDisplayRect).fill()
+            let img = imageDisplayRect
+            drawCheckerboard(in: img, clippedTo: normRectToView(rect).standardized)
         }
 
         for arrow in arrows {

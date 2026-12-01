@@ -174,7 +174,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         win.minSize = NSSize(width: 600, height: 400)
 
         // ── Image view + overlay ─────────────────────────────────────────────────
-        let iv = NSImageView()
+        let iv = CheckeredImageView()
         iv.image = document.currentImage
         iv.imageScaling = .scaleProportionallyDown
         iv.imageAlignment = .alignCenter
@@ -187,6 +187,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         // ── Zoom scroll view ─────────────────────────────────────────────────────
         let zoomDoc = CenteredDocumentView()
         zoomDoc.translatesAutoresizingMaskIntoConstraints = false
+        // Checkerboard behind the image so transparent pixels show.
+        let checker = CheckerboardView(frame: .zero)
+        checker.translatesAutoresizingMaskIntoConstraints = false
+        checker.imageView = iv
+        iv.checkerboard = checker
+        zoomDoc.addSubview(checker)
         zoomDoc.addSubview(iv)
         zoomDoc.addSubview(ol)
 
@@ -200,6 +206,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             ol.bottomAnchor.constraint(equalTo: iv.bottomAnchor),
             ol.leadingAnchor.constraint(equalTo: iv.leadingAnchor),
             ol.trailingAnchor.constraint(equalTo: iv.trailingAnchor),
+            checker.topAnchor.constraint(equalTo: iv.topAnchor),
+            checker.bottomAnchor.constraint(equalTo: iv.bottomAnchor),
+            checker.leadingAnchor.constraint(equalTo: iv.leadingAnchor),
+            checker.trailingAnchor.constraint(equalTo: iv.trailingAnchor),
         ])
 
         let zs = ZoomableScrollView()
