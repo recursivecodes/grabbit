@@ -1552,6 +1552,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     func updateZoomLabel() {
         zoomLabel.stringValue = "\(Int(round(zoomScroll.magnification * 100)))%"
+        annotationOverlay.needsDisplay = true   // handles are sized for the zoom
     }
 
     /// Compute and apply a magnification that fits the image comfortably in the

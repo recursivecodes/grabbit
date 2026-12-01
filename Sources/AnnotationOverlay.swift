@@ -504,9 +504,9 @@ class AnnotationOverlay: NSView {
         for id in extraSelectedIDs {
             guard let r = viewBounds(of: id) else { continue }
             let path = NSBezierPath(rect: r)
-            path.lineWidth = 1.5
+            path.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            path.setLineDash([5, 3], count: 2, phase: 0); path.stroke()
+            path.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); path.stroke()
         }
 
         // Region selection marquee (Select tool) — drawn above all annotations.
@@ -590,9 +590,9 @@ class AnnotationOverlay: NSView {
         }
         if selected {
             let path = NSBezierPath(rect: textHitRect(ann))
-            path.lineWidth = 1.5
+            path.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            path.setLineDash([5, 3], count: 2, phase: 0); path.stroke()
+            path.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); path.stroke()
         }
     }
 
@@ -614,11 +614,11 @@ class AnnotationOverlay: NSView {
     }
 
     private func drawArrowTailHandle(at point: CGPoint) {
-        let r: CGFloat = 7
+        let r: CGFloat = 7 * ui
         let circle = NSBezierPath(ovalIn: CGRect(x: point.x-r, y: point.y-r,
                                                   width: r*2, height: r*2))
         NSColor.white.setFill(); circle.fill()
-        NSColor.systemBlue.setStroke(); circle.lineWidth = 2; circle.stroke()
+        NSColor.systemBlue.setStroke(); circle.lineWidth = 2 * ui; circle.stroke()
     }
 
     private func drawShapeRect(_ rect: CGRect, shapeType: ShapeType,
@@ -637,11 +637,11 @@ class AnnotationOverlay: NSView {
         // A 0-width stroke would still draw a hairline, so skip it entirely.
         if borderWeight > 0 { borderColor.setStroke(); path.lineWidth = borderWeight; path.stroke() }
         if selected {
-            let selPath = NSBezierPath(rect: CGRect(x: r.minX-4, y: r.minY-4,
-                                                    width: r.width+8, height: r.height+8))
-            selPath.lineWidth = 1.5
+            let pad = 4 * ui
+            let selPath = NSBezierPath(rect: r.insetBy(dx: -pad, dy: -pad))
+            selPath.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            selPath.setLineDash([5, 3], count: 2, phase: 0); selPath.stroke()
+            selPath.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); selPath.stroke()
         }
     }
 
@@ -649,7 +649,7 @@ class AnnotationOverlay: NSView {
 
     /// Smallest distance of the diamond from the top-right corner, so it never
     /// sits on top of that corner's resize handle when the radius is small.
-    private let cornerRadiusHandleMinInset: CGFloat = 18
+    private var cornerRadiusHandleMinInset: CGFloat { 18 * ui }
 
     private func clampedCornerRadius(_ radius: CGFloat, for rect: CGRect) -> CGFloat {
         let r = rect.standardized
@@ -665,7 +665,7 @@ class AnnotationOverlay: NSView {
 
     /// The classic yellow diamond used for corner-radius adjustment.
     private func drawCornerRadiusHandle(at p: CGPoint) {
-        let d: CGFloat = 8   // half-diagonal: 16 pt tip to tip
+        let d: CGFloat = 8 * ui   // half-diagonal: 16 pt tip to tip on screen
         let diamond = NSBezierPath()
         diamond.move(to: CGPoint(x: p.x, y: p.y + d))
         diamond.line(to: CGPoint(x: p.x + d, y: p.y))
@@ -674,7 +674,7 @@ class AnnotationOverlay: NSView {
         diamond.close()
         NSColor.systemYellow.setFill(); diamond.fill()
         NSColor.black.withAlphaComponent(0.8).setStroke()
-        diamond.lineWidth = 1.5; diamond.stroke()
+        diamond.lineWidth = 1.5 * ui; diamond.stroke()
     }
 
     /// If `pt` is on the selected rounded rectangle's diamond, returns that shape.
@@ -687,11 +687,11 @@ class AnnotationOverlay: NSView {
     }
 
     private func drawResizeHandle(at point: CGPoint) {
-        let r: CGFloat = 5
+        let r: CGFloat = 5 * ui
         let circle = NSBezierPath(ovalIn: CGRect(x: point.x-r, y: point.y-r,
                                                   width: r*2, height: r*2))
         NSColor.white.setFill(); circle.fill()
-        NSColor.systemBlue.setStroke(); circle.lineWidth = 2; circle.stroke()
+        NSColor.systemBlue.setStroke(); circle.lineWidth = 2 * ui; circle.stroke()
     }
 
     private func drawCornerHandles(for viewRect: CGRect) {
@@ -710,26 +710,28 @@ class AnnotationOverlay: NSView {
     }
 
     private func drawBalloonSelection(body r: CGRect, tips: [CGPoint]) {
-        let selPath = NSBezierPath(rect: r.insetBy(dx: -4, dy: -4))
-        selPath.lineWidth = 1.5
+        let selPath = NSBezierPath(rect: r.insetBy(dx: -4 * ui, dy: -4 * ui))
+        selPath.lineWidth = 1.5 * ui
         NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-        selPath.setLineDash([5, 3], count: 2, phase: 0); selPath.stroke()
+        selPath.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); selPath.stroke()
         drawCornerHandles(for: r)
         // Tail tips (drag to aim; drop back on the balloon to remove).
         for tip in tips where !BalloonGeometry.bodyContains(tip, body: r, shapeType: .rectangle) {
-            let c = NSBezierPath(ovalIn: CGRect(x: tip.x - 6, y: tip.y - 6, width: 12, height: 12))
+            let c = NSBezierPath(ovalIn: CGRect(x: tip.x - 6 * ui, y: tip.y - 6 * ui,
+                                                width: 12 * ui, height: 12 * ui))
             NSColor.white.setFill(); c.fill()
-            NSColor.systemOrange.setStroke(); c.lineWidth = 2; c.stroke()
+            NSColor.systemOrange.setStroke(); c.lineWidth = 2 * ui; c.stroke()
         }
         // "+" handle: drag it out to add a tail.
         let p = balloonAddTailHandlePoint(body: r)
-        let plus = NSBezierPath(ovalIn: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14))
+        let plus = NSBezierPath(ovalIn: CGRect(x: p.x - 7 * ui, y: p.y - 7 * ui,
+                                               width: 14 * ui, height: 14 * ui))
         NSColor.systemGreen.setFill(); plus.fill()
-        NSColor.white.setStroke(); plus.lineWidth = 1.5; plus.stroke()
-        let cross = NSBezierPath()
-        cross.move(to: CGPoint(x: p.x - 4, y: p.y)); cross.line(to: CGPoint(x: p.x + 4, y: p.y))
-        cross.move(to: CGPoint(x: p.x, y: p.y - 4)); cross.line(to: CGPoint(x: p.x, y: p.y + 4))
-        cross.lineWidth = 2; cross.lineCapStyle = .round
+        NSColor.white.setStroke(); plus.lineWidth = 1.5 * ui; plus.stroke()
+        let cross = NSBezierPath(), k = 4 * ui
+        cross.move(to: CGPoint(x: p.x - k, y: p.y)); cross.line(to: CGPoint(x: p.x + k, y: p.y))
+        cross.move(to: CGPoint(x: p.x, y: p.y - k)); cross.line(to: CGPoint(x: p.x, y: p.y + k))
+        cross.lineWidth = 2 * ui; cross.lineCapStyle = .round
         NSColor.white.setStroke(); cross.stroke()
     }
 
@@ -830,14 +832,14 @@ class AnnotationOverlay: NSView {
         let path = NSBezierPath(rect: rect)
         if placing {
             // Solid, clearly visible border while the user is dragging to place the blur region.
-            path.lineWidth = 2
+            path.lineWidth = 2 * ui
             NSColor.controlAccentColor.setStroke()
             path.stroke()
         } else {
-            path.lineWidth = selected ? 2 : 1.5
+            path.lineWidth = (selected ? 2 : 1.5) * ui
             (selected ? NSColor.selectedControlColor
                       : NSColor.white.withAlphaComponent(0.6)).setStroke()
-            path.setLineDash([6, 3], count: 2, phase: 0); path.stroke()
+            path.setLineDash([6 * ui, 3 * ui], count: 2, phase: 0); path.stroke()
         }
     }
 
@@ -846,11 +848,11 @@ class AnnotationOverlay: NSView {
         color.withAlphaComponent(min(max(opacity, 0.05), 0.85)).setFill()
         NSBezierPath(rect: rect).fill()
         if selected {
-            let selPath = NSBezierPath(rect: CGRect(x: rect.minX-4, y: rect.minY-4,
-                                                    width: rect.width+8, height: rect.height+8))
-            selPath.lineWidth = 1.5
+            let pad = 4 * ui
+            let selPath = NSBezierPath(rect: rect.insetBy(dx: -pad, dy: -pad))
+            selPath.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            selPath.setLineDash([5, 3], count: 2, phase: 0); selPath.stroke()
+            selPath.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); selPath.stroke()
         }
     }
 
@@ -877,9 +879,9 @@ class AnnotationOverlay: NSView {
         case .roundedRectangle: border = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
         }
         if selected {
-            border.lineWidth = 1.5
+            border.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            border.setLineDash([5, 3], count: 2, phase: 0)
+            border.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0)
             border.stroke()
         } else {
             border.lineWidth = 1
@@ -932,9 +934,9 @@ class AnnotationOverlay: NSView {
             case .roundedRectangle: border = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
             }
             if selectedSpotlightID == s.id {
-                border.lineWidth = 1.5
+                border.lineWidth = 1.5 * ui
                 NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-                border.setLineDash([5, 3], count: 2, phase: 0)
+                border.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0)
                 border.stroke()
                 drawCornerHandles(for: rect)
             } else {
@@ -954,9 +956,9 @@ class AnnotationOverlay: NSView {
         }
         if selected {
             let border = NSBezierPath(rect: viewRect)
-            border.lineWidth = 1.5
+            border.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            border.setLineDash([5, 3], count: 2, phase: 0)
+            border.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0)
             border.stroke()
             drawCornerHandles(for: viewRect)
         }
@@ -967,11 +969,11 @@ class AnnotationOverlay: NSView {
     private func drawSelectionMarquee(_ rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         let path = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
-        path.lineWidth = 1
+        path.lineWidth = 1 * ui
         NSColor.black.setStroke()
-        path.setLineDash([4, 4], count: 2, phase: 0); path.stroke()
+        path.setLineDash([4 * ui, 4 * ui], count: 2, phase: 0); path.stroke()
         NSColor.white.setStroke()
-        path.setLineDash([4, 4], count: 2, phase: 4); path.stroke()
+        path.setLineDash([4 * ui, 4 * ui], count: 2, phase: 4 * ui); path.stroke()
     }
 
     private func drawOCRRegion(_ rect: CGRect) {
@@ -980,9 +982,9 @@ class AnnotationOverlay: NSView {
         NSBezierPath(rect: rect).fill()
         // Dashed teal border.
         let border = NSBezierPath(rect: rect)
-        border.lineWidth = 1.5
+        border.lineWidth = 1.5 * ui
         NSColor.systemTeal.withAlphaComponent(0.9).setStroke()
-        border.setLineDash([6, 3], count: 2, phase: 0)
+        border.setLineDash([6 * ui, 3 * ui], count: 2, phase: 0)
         border.stroke()
     }
 
@@ -995,12 +997,11 @@ class AnnotationOverlay: NSView {
         badge.fillColor.setFill(); circle.fill()
 
         if selected {
-            let selRect = CGRect(x: center.x - r - 4, y: center.y - r - 4,
-                                 width: badge.diameter + 8, height: badge.diameter + 8)
+            let selRect = rect.insetBy(dx: -4 * ui, dy: -4 * ui)
             let selCircle = NSBezierPath(ovalIn: selRect)
-            selCircle.lineWidth = 1.5
+            selCircle.lineWidth = 1.5 * ui
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
-            selCircle.setLineDash([5, 3], count: 2, phase: 0); selCircle.stroke()
+            selCircle.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); selCircle.stroke()
         }
 
         let numStr = "\(badge.number)"
@@ -1226,7 +1227,16 @@ class AnnotationOverlay: NSView {
 
     // MARK: - Hit testing
 
-    private let handleRadius: CGFloat = 8
+    /// Grab distance for handles, kept constant on screen at any zoom.
+    private var handleRadius: CGFloat { 8 * ui }
+
+    /// Converts on-screen points to this view's points. The overlay is drawn
+    /// inside the zoomed scroll view, so handles and selection outlines are
+    /// sized by this to stay the same on screen at every zoom level.
+    var ui: CGFloat {
+        let m = enclosingScrollView?.magnification ?? 1
+        return m > 0 ? 1 / m : 1
+    }
 
     /// Returns the arrow whose tail handle is within handleRadius of `pt`, or nil.
     /// Checks in descending z-order so the topmost arrow wins.
