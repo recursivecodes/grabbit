@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - Tool
 
-enum AnnotationTool { case none, arrow, text, shape, blur, highlight, ocr, spotlight, step, select }
+enum AnnotationTool { case none, arrow, text, shape, blur, highlight, ocr, spotlight, step, select, balloon }
 
 // MARK: - ShapeType
 
@@ -144,6 +144,7 @@ class AnnotationOverlay: NSView {
     var spotlights:      [Spotlight]      { document?.spotlights      ?? [] }
     var stepBadges:      [StepBadge]      { document?.stepBadges      ?? [] }
     var imageLayers:     [ImageLayer]     { document?.imageLayers     ?? [] }
+    var balloons:        [Balloon]        { document?.balloons        ?? [] }
 
     // MARK: Current tool defaults (set by EditorWindowController from sidebar)
     var currentWeight:        CGFloat   = 2
@@ -169,13 +170,22 @@ class AnnotationOverlay: NSView {
     var currentStepDiameter:  CGFloat = 32
     var currentStepFillColor: NSColor = .systemBlue
     var currentStepTextColor: NSColor = .white
+    var currentBalloonShapeType:    ShapeType = .roundedRectangle
+    var currentBalloonFontName:     String    = "Helvetica"
+    var currentBalloonFontSize:     CGFloat   = 24
+    var currentBalloonTextColor:    NSColor   = .black
+    var currentBalloonBorderWeight: CGFloat   = 2
+    var currentBalloonBorderColor:  NSColor   = .systemRed
+    var currentBalloonFillColor:    NSColor   = .white
+    var currentBalloonOpacity:      CGFloat   = 1
 
     // MARK: Active tool
     var activeTool: AnnotationTool = .none {
         didSet {
             window?.invalidateCursorRects(for: self)
             if activeTool != .arrow     { selectedArrowID = nil }
-            if activeTool != .text      { finalizeEditing(); selectedTextID = nil }
+            if activeTool != .text      { if editingID != nil { finalizeEditing() }; selectedTextID = nil }
+            if activeTool != .balloon   { if editingBalloonID != nil { finalizeEditing() }; selectedBalloonID = nil }
             if activeTool != .shape     { selectedShapeID = nil }
             if activeTool != .blur      { selectedBlurID = nil }
             if activeTool != .highlight { selectedHighlightID = nil }
@@ -193,6 +203,7 @@ class AnnotationOverlay: NSView {
     var onTextSelectionChanged:   ((TextAnnotation?) -> Void)?
     var onStepSelectionChanged:   ((StepBadge?) -> Void)?
     var onShapeSelectionChanged:  ((Shape?) -> Void)?
+    var onBalloonSelectionChanged: ((Balloon?) -> Void)?
     var onActivateTool:           ((AnnotationTool) -> Void)?
     var onSelectionChanged:       ((AnnotationTool) -> Void)?  // fires when a hit-test selects an annotation
     var imageProvider:            (() -> NSImage?)?
@@ -211,6 +222,12 @@ class AnnotationOverlay: NSView {
         didSet {
             guard selectedShapeID != oldValue else { return }
             onShapeSelectionChanged?(selectedShapeID.flatMap { id in shapes.first { $0.id == id } })
+        }
+    }
+    private var selectedBalloonID:    UUID? {
+        didSet {
+            guard selectedBalloonID != oldValue else { return }
+            onBalloonSelectionChanged?(selectedBalloonID.flatMap { id in balloons.first { $0.id == id } })
         }
     }
     private var selectedBlurID:       UUID?
@@ -259,6 +276,11 @@ class AnnotationOverlay: NSView {
         /// pixels, taken once the pointer has actually moved (nil until then).
         case liftingSelection(rect: CGRect, start: CGPoint, image: CGImage?)
         case resizingImageLayer(id: UUID, corner: ResizeCorner, originalRect: CGRect)
+        case newBalloon(start: CGPoint, current: CGPoint)
+        case movingBalloonWhole(id: UUID, origRect: CGRect)
+        case resizingBalloon(id: UUID, corner: ResizeCorner, originalRect: CGRect)
+        /// Dragging a tail tip (`index`), or a new tail out of the + handle (nil).
+        case draggingBalloonTail(id: UUID, index: Int?)
     }
     private var dragState: DragState = .none
 
@@ -268,6 +290,7 @@ class AnnotationOverlay: NSView {
     private var liveDragRect:       CGRect?
     private var liveDragTextPos:    CGPoint?   // for text move preview
     private var liveCornerRadius:   CGFloat?   // for corner-radius drag preview
+    private var liveTailTip:        CGPoint?   // view coords, for tail drag preview
     // Anchor point (view coords) captured at mouseDown for whole-move drags.
     private var dragAnchor:         CGPoint = .zero
 
@@ -275,6 +298,7 @@ class AnnotationOverlay: NSView {
     private var editingScrollView: NSScrollView?
     private var editingTextView:   EscapableTextView?
     private var editingID:         UUID?
+    private var editingBalloonID:  UUID?
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { true }
@@ -437,6 +461,29 @@ class AnnotationOverlay: NSView {
             })
         }
 
+        for balloon in balloons {
+            let b = balloon
+            var body = viewRect(for: b.rect).standardized
+            var tips = b.tails.map { toView($0) }
+            if dragState.isMovingOrResizingBalloon(id: b.id), let lr = liveDragRect?.standardized {
+                if case .movingBalloonWhole = dragState {
+                    let dx = lr.minX - body.minX, dy = lr.minY - body.minY
+                    tips = tips.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+                }
+                body = lr
+            }
+            if case .draggingBalloonTail(let id, let index) = dragState, id == b.id, let tip = liveTailTip {
+                if let index, tips.indices.contains(index) { tips[index] = tip }
+                else if index == nil { tips.append(tip) }
+            }
+            let selected = selectedBalloonID == b.id
+            let editing  = editingBalloonID == b.id
+            items.append(DrawItem(zOrder: b.zOrder) {
+                BalloonGeometry.draw(b, body: body, tips: tips, scale: 1, drawText: !editing)
+                if selected { self.drawBalloonSelection(body: body, tips: tips) }
+            })
+        }
+
         items.sorted { $0.zOrder < $1.zOrder }.forEach { $0.draw() }
 
         // Outlines for items added to the selection with ⇧/⌘-click.
@@ -493,6 +540,12 @@ class AnnotationOverlay: NSView {
             drawSpotlightRect(rect, overlayColor: currentSpotlightOverlayColor,
                               opacity: currentSpotlightOverlayOpacity,
                               shapeType: currentSpotlightShapeType, selected: false)
+        }
+        if case .newBalloon(let s, let c) = dragState {
+            let rect = CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized
+            if rect.width > 2, rect.height > 2 {
+                BalloonGeometry.draw(newBalloonTemplate(rect: .zero), body: rect, tips: [], scale: 1)
+            }
         }
         if case .newStep(let position) = dragState {
             let norm = toNorm(position)
@@ -632,6 +685,94 @@ class AnnotationOverlay: NSView {
         drawResizeHandle(at: CGPoint(x: r.maxX, y: r.minY))
         drawResizeHandle(at: CGPoint(x: r.minX, y: r.maxY))
         drawResizeHandle(at: CGPoint(x: r.maxX, y: r.maxY))
+    }
+
+    // MARK: Balloon handles
+
+    /// Where the "+" (drag out a new tail) handle sits: middle of the bottom edge.
+    private func balloonAddTailHandlePoint(body r: CGRect) -> CGPoint {
+        CGPoint(x: r.midX, y: r.minY)
+    }
+
+    private func drawBalloonSelection(body r: CGRect, tips: [CGPoint]) {
+        let selPath = NSBezierPath(rect: r.insetBy(dx: -4, dy: -4))
+        selPath.lineWidth = 1.5
+        NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
+        selPath.setLineDash([5, 3], count: 2, phase: 0); selPath.stroke()
+        drawCornerHandles(for: r)
+        // Tail tips (drag to aim; drop back on the balloon to remove).
+        for tip in tips where !BalloonGeometry.bodyContains(tip, body: r, shapeType: .rectangle) {
+            let c = NSBezierPath(ovalIn: CGRect(x: tip.x - 6, y: tip.y - 6, width: 12, height: 12))
+            NSColor.white.setFill(); c.fill()
+            NSColor.systemOrange.setStroke(); c.lineWidth = 2; c.stroke()
+        }
+        // "+" handle: drag it out to add a tail.
+        let p = balloonAddTailHandlePoint(body: r)
+        let plus = NSBezierPath(ovalIn: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14))
+        NSColor.systemGreen.setFill(); plus.fill()
+        NSColor.white.setStroke(); plus.lineWidth = 1.5; plus.stroke()
+        let cross = NSBezierPath()
+        cross.move(to: CGPoint(x: p.x - 4, y: p.y)); cross.line(to: CGPoint(x: p.x + 4, y: p.y))
+        cross.move(to: CGPoint(x: p.x, y: p.y - 4)); cross.line(to: CGPoint(x: p.x, y: p.y + 4))
+        cross.lineWidth = 2; cross.lineCapStyle = .round
+        NSColor.white.setStroke(); cross.stroke()
+    }
+
+    /// A tail tip or the "+" handle of the selected balloon under `pt`.
+    /// Returns the balloon and the tail index (nil for the "+" handle).
+    private func hitBalloonTailHandle(at pt: CGPoint) -> (Balloon, Int?)? {
+        guard let id = selectedBalloonID, editingBalloonID != id,
+              let b = balloons.first(where: { $0.id == id }) else { return nil }
+        let body = viewRect(for: b.rect).standardized
+        for (i, t) in b.tails.enumerated().reversed() {
+            let v = toView(t)
+            if !BalloonGeometry.bodyContains(v, body: body, shapeType: .rectangle),
+               hypot(pt.x - v.x, pt.y - v.y) <= handleRadius { return (b, i) }
+        }
+        let plus = balloonAddTailHandlePoint(body: body)
+        return hypot(pt.x - plus.x, pt.y - plus.y) <= handleRadius ? (b, nil) : nil
+    }
+
+    /// True if `pt` is on the balloon's body or one of its tails.
+    private func balloonHit(_ b: Balloon, at pt: CGPoint) -> Bool {
+        let body = viewRect(for: b.rect).standardized
+        if body.contains(pt) { return true }
+        for t in b.tails {
+            guard let tri = BalloonGeometry.tailTriangle(body: body, shapeType: b.shapeType,
+                                                         tip: toView(t), scale: 1) else { continue }
+            let path = NSBezierPath()
+            path.move(to: tri[0]); path.line(to: tri[1]); path.line(to: tri[2]); path.close()
+            if path.contains(pt) { return true }
+        }
+        return false
+    }
+
+    /// A balloon with the current tool settings (content filled in by the caller).
+    private func newBalloonTemplate(rect: CGRect) -> Balloon {
+        Balloon(zOrder: 0, rect: rect, shapeType: currentBalloonShapeType, tails: [], text: "",
+                fontName: currentBalloonFontName, fontSize: currentBalloonFontSize,
+                textColor: currentBalloonTextColor, borderWeight: currentBalloonBorderWeight,
+                borderColor: currentBalloonBorderColor, fillColor: currentBalloonFillColor,
+                opacity: currentBalloonOpacity)
+    }
+
+    /// A spot for a new tail that isn't next to an existing one (view coords),
+    /// trying below-left, below-right, above-right, above-left, left, right.
+    private func defaultTailTip(body r: CGRect, existing: [CGPoint]) -> CGPoint? {
+        let img = imageDisplayRect
+        let off = max(30, min(r.height * 0.6, 80))
+        let candidates = [
+            CGPoint(x: r.minX + r.width * 0.25, y: r.minY - off),
+            CGPoint(x: r.maxX - r.width * 0.25, y: r.minY - off),
+            CGPoint(x: r.maxX - r.width * 0.25, y: r.maxY + off),
+            CGPoint(x: r.minX + r.width * 0.25, y: r.maxY + off),
+            CGPoint(x: r.minX - off, y: r.midY),
+            CGPoint(x: r.maxX + off, y: r.midY),
+        ].map { $0.clamped(to: img) }
+        return candidates.first { c in
+            !r.insetBy(dx: -8, dy: -8).contains(c)
+                && !existing.contains { hypot($0.x - c.x, $0.y - c.y) < 30 }
+        }
     }
 
     private func drawBlurRegion(_ region: BlurRegion, viewRect: CGRect, selected: Bool) {
@@ -862,7 +1003,7 @@ class AnnotationOverlay: NSView {
         // Base cursor for the active tool — overridden dynamically in mouseMoved.
         let cursor: NSCursor
         switch activeTool {
-        case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select: cursor = .crosshair
+        case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select, .balloon: cursor = .crosshair
         case .text:  cursor = .iBeam
         case .none:  cursor = .arrow
         }
@@ -885,7 +1026,7 @@ class AnnotationOverlay: NSView {
         } else {
             // Restore the tool's default cursor.
             switch activeTool {
-            case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select: NSCursor.crosshair.set()
+            case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select, .balloon: NSCursor.crosshair.set()
             case .text:  NSCursor.iBeam.set()
             case .none:  NSCursor.arrow.set()
             }
@@ -896,6 +1037,7 @@ class AnnotationOverlay: NSView {
     /// of any selected rect-based annotation, otherwise nil.
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
+        if hitBalloonTailHandle(at: pt) != nil { return .pointingHand }
         // Inside the region selection: it can be dragged to copy it.
         if let sel = selectionRect, normRectToView(sel).standardized.contains(pt) { return .openHand }
         // Collect all rect-based annotations that have a selected state.
@@ -920,6 +1062,10 @@ class AnnotationOverlay: NSView {
            let l = imageLayers.first(where: { $0.id == id }) {
             rects.append((viewRect(for: l.rect), id))
         }
+        if let id = selectedBalloonID, editingBalloonID != id,
+           let b = balloons.first(where: { $0.id == id }) {
+            rects.append((viewRect(for: b.rect), id))
+        }
 
         for (vr, _) in rects {
             guard let corner = hitCorner(of: vr, at: pt) else { continue }
@@ -943,6 +1089,9 @@ class AnnotationOverlay: NSView {
             + imageLayers.map { viewRect(for: $0.rect) }
         for vr in allAnnotations {
             if let vr, vr.standardized.contains(pt) { return .openHand }
+        }
+        for b in balloons where b.id != editingBalloonID && balloonHit(b, at: pt) {
+            return .openHand
         }
         // Text can be dragged too (except the box currently being edited).
         for t in textAnnotations where t.id != editingID && textHitRect(t).contains(pt) {
@@ -1086,6 +1235,14 @@ class AnnotationOverlay: NSView {
             return true
         }
 
+        // Balloon tail tip / "+" handle (only on a selected balloon).
+        if let (b, index) = hitBalloonTailHandle(at: loc) {
+            dragState = .draggingBalloonTail(id: b.id, index: index)
+            liveTailTip = loc
+            needsDisplay = true
+            return true
+        }
+
         // Corner-radius diamond (only on a selected rounded rectangle).
         if let shape = hitCornerRadiusHandle(at: loc) {
             dragState = .adjustingCornerRadius(id: shape.id)
@@ -1099,7 +1256,7 @@ class AnnotationOverlay: NSView {
         enum AnyAnnotation {
             case arrow(Arrow), text(TextAnnotation), shape(Shape)
             case blur(BlurRegion), highlight(Highlight), spotlight(Spotlight), step(StepBadge)
-            case image(ImageLayer)
+            case image(ImageLayer), balloon(Balloon)
             var zOrder: Int {
                 switch self {
                 case .arrow(let a):     return a.zOrder
@@ -1110,6 +1267,7 @@ class AnnotationOverlay: NSView {
                 case .spotlight(let s): return s.zOrder
                 case .step(let s):      return s.zOrder
                 case .image(let l):     return l.zOrder
+                case .balloon(let b):   return b.zOrder
                 }
             }
         }
@@ -1122,6 +1280,7 @@ class AnnotationOverlay: NSView {
         spotlights.forEach      { all.append(.spotlight($0)) }
         stepBadges.forEach      { all.append(.step($0)) }
         imageLayers.forEach     { all.append(.image($0)) }
+        balloons.forEach        { all.append(.balloon($0)) }
         all.sort { $0.zOrder > $1.zOrder }
 
         for item in all {
@@ -1273,6 +1432,26 @@ class AnnotationOverlay: NSView {
                     notifySelection(.select)
                     return true
                 }
+
+            case .balloon(let b):
+                let vr = viewRect(for: b.rect)
+                let corner = editingBalloonID == b.id ? nil : hitCorner(of: vr, at: loc)
+                guard corner != nil || balloonHit(b, at: loc) else { continue }
+                if editingBalloonID != nil { finalizeEditing() }
+                clearAllSelections()
+                selectedBalloonID = b.id
+                if let corner {
+                    dragState = .resizingBalloon(id: b.id, corner: corner, originalRect: b.rect)
+                    liveDragRect = vr
+                } else if clickCount >= 2 {
+                    beginEditingBalloon(b)
+                } else {
+                    dragState = .movingBalloonWhole(id: b.id, origRect: b.rect)
+                    liveDragRect = vr; dragAnchor = loc
+                }
+                needsDisplay = true
+                notifySelection(.balloon)
+                return true
             }
         }
         return false
@@ -1288,6 +1467,7 @@ class AnnotationOverlay: NSView {
         selectedSpotlightID = nil
         selectedStepID      = nil
         selectedImageLayerID = nil
+        selectedBalloonID   = nil
         selectionRect       = nil
         extraSelectedIDs.removeAll()
     }
@@ -1336,6 +1516,7 @@ class AnnotationOverlay: NSView {
             let c = toView(b.center)
             consider(b.zOrder, b.id, hypot(loc.x - c.x, loc.y - c.y) <= b.diameter / 2 + 4)
         }
+        for b in balloons { consider(b.zOrder, b.id, balloonHit(b, at: loc)) }
         return best?.id
     }
 
@@ -1363,6 +1544,10 @@ class AnnotationOverlay: NSView {
                           width: abs(e.x - s.x), height: abs(e.y - s.y)).insetBy(dx: -pad, dy: -pad)
         }
         if let t = textAnnotations.first(where: { $0.id == id }) { return textHitRect(t) }
+        if let b = balloons.first(where: { $0.id == id }) {
+            return BalloonGeometry.bounds(body: viewRect(for: b.rect), tips: b.tails.map { toView($0) })
+                .insetBy(dx: -4, dy: -4)
+        }
         if let b = stepBadges.first(where: { $0.id == id }) {
             let c = toView(b.center), r = b.diameter / 2 + 4
             return CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
@@ -1385,12 +1570,13 @@ class AnnotationOverlay: NSView {
         else if spotlights.contains(where: { $0.id == id })      { selectedSpotlightID = id }
         else if stepBadges.contains(where: { $0.id == id })      { selectedStepID = id }
         else if imageLayers.contains(where: { $0.id == id })     { selectedImageLayerID = id }
+        else if balloons.contains(where: { $0.id == id })        { selectedBalloonID = id }
     }
 
     private func clearPrimarySelection() {
         selectedArrowID = nil; selectedTextID = nil; selectedShapeID = nil
         selectedBlurID = nil; selectedHighlightID = nil; selectedSpotlightID = nil
-        selectedStepID = nil; selectedImageLayerID = nil
+        selectedStepID = nil; selectedImageLayerID = nil; selectedBalloonID = nil
     }
 
     /// ⇧/⌘-click: add `id` to the selection, or remove it if already selected.
@@ -1452,7 +1638,7 @@ class AnnotationOverlay: NSView {
 
         // Remember what this click is dismissing before clearing it: with the
         // Text tool, the first click away only ends editing / deselects.
-        let wasEditing   = editingID != nil
+        let wasEditing   = editingID != nil || editingBalloonID != nil
         let hadSelection = selectedAnnotationID() != nil || !extraSelectedIDs.isEmpty
 
         // If we were editing text and clicked somewhere that didn't hit the text
@@ -1540,6 +1726,16 @@ class AnnotationOverlay: NSView {
             if imgRect.contains(loc) {
                 selectedStepID = nil
                 dragState = .newStep(position: loc)
+                needsDisplay = true
+            }
+
+        // ── Balloon ───────────────────────────────────────────────────────────────
+        case .balloon:
+            // Like Text: the first click away only ends editing / deselects.
+            if wasEditing || hadSelection {
+                // done above
+            } else if imgRect.contains(loc) {
+                dragState = .newBalloon(start: loc, current: loc)
                 needsDisplay = true
             }
 
@@ -1750,6 +1946,25 @@ class AnnotationOverlay: NSView {
             // Not clamped, like moving a layer.
             liveDragRect = viewRect(for: rect).offsetBy(dx: loc.x - start.x, dy: loc.y - start.y)
             dragState = .liftingSelection(rect: rect, start: start, image: image)
+
+        case .newBalloon(let start, _):
+            var end = clamped
+            if shiftDown {
+                let side = min(abs(end.x - start.x), abs(end.y - start.y))
+                end.x = start.x + (end.x >= start.x ? side : -side)
+                end.y = start.y + (end.y >= start.y ? side : -side)
+            }
+            dragState = .newBalloon(start: start, current: end)
+
+        case .movingBalloonWhole(_, let origRect):
+            liveDragRect = viewRect(for: origRect).offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
+
+        case .resizingBalloon(_, let corner, let originalRect):
+            liveDragRect = resizedViewRect(originalRect: originalRect, corner: corner,
+                                           currentLoc: clamped, shift: shiftDown)
+
+        case .draggingBalloonTail:
+            liveTailTip = clamped
 
         case .resizingImageLayer(_, let corner, let originalRect):
             // Aspect ratio is locked by default; hold Shift for a free resize.
@@ -2023,11 +2238,64 @@ class AnnotationOverlay: NSView {
                 notifySelection(.select)
             }
 
+        case .newBalloon(let start, let current):
+            var body = CGRect(origin: start, size: CGSize(width: current.x - start.x,
+                                                          height: current.y - start.y)).standardized
+            if body.width < 12 || body.height < 12 {
+                // A click: a default-size balloon centred on it.
+                let w = max(140, currentBalloonFontSize * 6), h = max(64, currentBalloonFontSize * 2.6)
+                body = CGRect(x: start.x - w / 2, y: start.y - h / 2, width: w, height: h)
+            }
+            var b = newBalloonTemplate(rect: viewRectToNorm(body))
+            b.zOrder = document?.nextZOrder() ?? 0
+            if let tip = defaultTailTip(body: body, existing: []) { b.tails = [toNorm(tip)] }
+            document?.addBalloon(b)
+            selectedBalloonID = b.id
+            beginEditingBalloon(b)
+
+        case .movingBalloonWhole(let id, let origRect):
+            let orig = viewRect(for: origRect)
+            if let lr = liveDragRect, hypot(lr.minX - orig.minX, lr.minY - orig.minY) >= 0.5,
+               let b = balloons.first(where: { $0.id == id }) {
+                let newRect = viewRectToNorm(lr)
+                let dx = newRect.minX - origRect.minX, dy = newRect.minY - origRect.minY
+                document?.updateBalloon(id: id, rect: newRect,
+                                        tails: b.tails.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
+                                        actionName: "Move Balloon")
+            }
+
+        case .resizingBalloon(let id, _, _):
+            if let lr = liveDragRect {
+                document?.updateBalloon(id: id, rect: viewRectToNorm(lr.standardized),
+                                        actionName: "Resize Balloon")
+            }
+
+        case .draggingBalloonTail(let id, let index):
+            if let tip = liveTailTip, let b = balloons.first(where: { $0.id == id }) {
+                let body = viewRect(for: b.rect).standardized
+                let onBody = BalloonGeometry.bodyContains(tip, body: body, shapeType: b.shapeType)
+                var tails = b.tails
+                if let index, tails.indices.contains(index) {
+                    if onBody {
+                        // Dropped back onto the balloon: remove the tail.
+                        tails.remove(at: index)
+                        document?.updateBalloon(id: id, tails: tails, actionName: "Remove Tail")
+                    } else if hypot(tip.x - toView(tails[index]).x, tip.y - toView(tails[index]).y) >= 0.5 {
+                        tails[index] = toNorm(tip)
+                        document?.updateBalloon(id: id, tails: tails, actionName: "Move Tail")
+                    }
+                } else if index == nil, !onBody {
+                    tails.append(toNorm(tip))
+                    document?.updateBalloon(id: id, tails: tails, actionName: "Add Tail")
+                }
+            }
+
         case .none:
             break
         }
 
         dragState = .none
+        liveTailTip = nil
         liveDragArrowStart = nil
         liveDragArrowEnd   = nil
         liveDragRect       = nil
@@ -2053,6 +2321,7 @@ class AnnotationOverlay: NSView {
             selectedShapeID = nil; selectedBlurID = nil; selectedHighlightID = nil
             selectedSpotlightID = nil; selectedStepID = nil
             selectedImageLayerID = nil; selectionRect = nil
+            selectedBalloonID = nil
             extraSelectedIDs.removeAll()
             if activeTool == .select { notifySelection(.select) }
             needsDisplay = true; return
@@ -2069,6 +2338,7 @@ class AnnotationOverlay: NSView {
         if let id = selectedSpotlightID { document?.removeSpotlight(id: id);      selectedSpotlightID = nil }
         if let id = selectedStepID      { document?.removeStepBadge(id: id);      selectedStepID  = nil }
         if let id = selectedImageLayerID { document?.removeImageLayer(id: id);    selectedImageLayerID = nil }
+        if let id = selectedBalloonID   { document?.removeBalloon(id: id);        selectedBalloonID = nil }
         if !extraSelectedIDs.isEmpty {
             document?.removeAnnotations(ids: extraSelectedIDs)
             extraSelectedIDs.removeAll()
@@ -2102,6 +2372,20 @@ class AnnotationOverlay: NSView {
         }
         // Otherwise right-clicking an item makes it the only selection.
         if hitID != nil { clearAllSelections() }
+
+        // Balloon hit? (topmost first)
+        for b in balloons.sorted(by: { $0.zOrder > $1.zOrder }) where balloonHit(b, at: loc) {
+            clearAllSelections()
+            selectedBalloonID = b.id; needsDisplay = true
+            for (title, sel) in [("Edit Text", #selector(editSelectedBalloon(_:))),
+                                 ("Add Tail", #selector(addTailToSelectedBalloon(_:))),
+                                 ("Delete Balloon", #selector(deleteSelectedItem(_:)))] {
+                let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+                item.target = self; menu.addItem(item)
+            }
+            addArrangeItems(to: menu)
+            return menu
+        }
 
         // Image layer hit? (topmost first)
         for layer in imageLayers.sorted(by: { $0.zOrder > $1.zOrder }) {
@@ -2202,6 +2486,20 @@ class AnnotationOverlay: NSView {
 
     @objc private func deleteSelectedItem(_ sender: Any?) { deleteSelected() }
     @objc private func copyImageAction(_ sender: Any?)    { onCopy?() }
+    @objc private func editSelectedBalloon(_ sender: Any?) {
+        guard let id = selectedBalloonID,
+              let b = balloons.first(where: { $0.id == id }) else { return }
+        beginEditingBalloon(b)
+    }
+    @objc private func addTailToSelectedBalloon(_ sender: Any?) {
+        guard let id = selectedBalloonID,
+              let b = balloons.first(where: { $0.id == id }) else { return }
+        let body = viewRect(for: b.rect).standardized
+        guard let tip = defaultTailTip(body: body, existing: b.tails.map { toView($0) }) else {
+            NSSound.beep(); return
+        }
+        document?.updateBalloon(id: id, tails: b.tails + [toNorm(tip)], actionName: "Add Tail")
+    }
     @objc private func editSelectedText(_ sender: Any?) {
         guard let id = selectedTextID,
               let ann = textAnnotations.first(where: { $0.id == id }) else { return }
@@ -2213,7 +2511,7 @@ class AnnotationOverlay: NSView {
     private func selectedAnnotationID() -> UUID? {
         selectedArrowID ?? selectedTextID ?? selectedShapeID
             ?? selectedBlurID ?? selectedHighlightID ?? selectedSpotlightID ?? selectedStepID
-            ?? selectedImageLayerID
+            ?? selectedImageLayerID ?? selectedBalloonID
     }
 
     private func addArrangeItems(to menu: NSMenu) {
@@ -2332,6 +2630,18 @@ class AnnotationOverlay: NSView {
     }
 
     func finalizeEditing() {
+        if let id = editingBalloonID {
+            if let tv = editingTextView, balloons.first(where: { $0.id == id })?.text != tv.string {
+                document?.updateBalloon(id: id, text: tv.string, actionName: "Edit Balloon Text")
+            }
+            editingScrollView?.removeFromSuperview()
+            editingScrollView = nil
+            editingTextView   = nil
+            editingBalloonID  = nil
+            window?.makeFirstResponder(self)
+            needsDisplay = true
+            return
+        }
         guard let id = editingID, let tv = editingTextView else { return }
         let content = tv.string
         document?.updateTextAnnotation(id: id, content: content)
@@ -2346,6 +2656,71 @@ class AnnotationOverlay: NSView {
         editingID         = nil
         window?.makeFirstResponder(self)
         needsDisplay = true
+    }
+
+    // MARK: - Inline balloon text editing
+
+    /// Edits the balloon's text in place: a transparent text view laid out
+    /// exactly like the rendered text (centred, wrapped to the text area), so
+    /// nothing moves when editing starts or ends.
+    func beginEditingBalloon(_ b: Balloon) {
+        finalizeEditing()
+        editingBalloonID = b.id
+
+        let tv = EscapableTextView(frame: .zero)
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.textContainerInset = .zero
+        tv.onEscape = { [weak self] in self?.finalizeEditing() }
+        tv.delegate = self
+        tv.isRichText = false
+        tv.isEditable = true
+        tv.isSelectable = true
+        tv.drawsBackground = false
+        tv.allowsUndo = false   // the document's undo manager handles it
+        tv.isHorizontallyResizable = false
+        tv.string = b.text
+
+        let sv = NSScrollView(frame: .zero)
+        sv.documentView = tv
+        sv.hasVerticalScroller = false
+        sv.hasHorizontalScroller = false
+        sv.drawsBackground = false
+        sv.borderType = .noBorder
+        addSubview(sv)
+
+        editingScrollView = sv
+        editingTextView   = tv
+        layoutBalloonEditor()
+        tv.selectAll(nil)
+        window?.makeFirstResponder(tv)
+        needsDisplay = true
+    }
+
+    /// Applies the edited balloon's font / colour to the editor and re-centres
+    /// it for the current text.
+    private func layoutBalloonEditor() {
+        guard let id = editingBalloonID, let b = balloons.first(where: { $0.id == id }),
+              let tv = editingTextView, let sv = editingScrollView else { return }
+        let body  = viewRect(for: b.rect).standardized
+        let font  = BalloonGeometry.font(for: b, scale: 1)
+        let attrs = BalloonGeometry.textAttributes(font: font, color: b.textColor)
+        let area  = BalloonGeometry.textArea(body: body, shapeType: b.shapeType,
+                                             borderWeight: b.borderWeight, fontSize: b.fontSize)
+        let text  = BalloonGeometry.textDrawRect(tv.string, font: font, in: area)
+        // One spare line below for the caret after a trailing newline.
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+        let frame = CGRect(x: area.minX, y: text.minY - lineHeight,
+                           width: area.width, height: text.height + lineHeight)
+        tv.font = font
+        tv.textColor = b.textColor
+        tv.insertionPointColor = b.textColor
+        tv.alignment = .center
+        tv.defaultParagraphStyle = attrs[.paragraphStyle] as? NSParagraphStyle
+        tv.typingAttributes = attrs
+        tv.textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: tv.string.utf16.count))
+        sv.frame = frame
+        tv.frame = CGRect(origin: .zero, size: frame.size)
+        tv.textContainer?.containerSize = NSSize(width: frame.width, height: .greatestFiniteMagnitude)
     }
 
     // MARK: - Region selection / image layers (called by EditorWindowController)
@@ -2387,6 +2762,18 @@ class AnnotationOverlay: NSView {
         guard let id = selectedShapeID else { return }
         document?.updateShape(id: id, shapeType: shapeType, borderWeight: borderWeight,
                                borderColor: borderColor, fillColor: fillColor)
+    }
+
+    /// Update the selected (or currently edited) balloon's properties.
+    func updateSelectedBalloon(shapeType: ShapeType? = nil, fontName: String? = nil,
+                               fontSize: CGFloat? = nil, textColor: NSColor? = nil,
+                               borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
+                               fillColor: NSColor? = nil, opacity: CGFloat? = nil) {
+        guard let id = selectedBalloonID ?? editingBalloonID else { return }
+        document?.updateBalloon(id: id, shapeType: shapeType, fontName: fontName, fontSize: fontSize,
+                                textColor: textColor, borderWeight: borderWeight,
+                                borderColor: borderColor, fillColor: fillColor, opacity: opacity)
+        if editingBalloonID == id { layoutBalloonEditor() }
     }
 
     /// Update the currently selected blur region's properties.
@@ -2455,9 +2842,23 @@ fileprivate extension AnnotationOverlay.DragState {
         if case .resizingImageLayer(let lid, _, _) = self { return lid == id }
         return false
     }
+    func isMovingOrResizingBalloon(id: UUID) -> Bool {
+        if case .movingBalloonWhole(let bid, _) = self { return bid == id }
+        if case .resizingBalloon(let bid, _, _) = self { return bid == id }
+        return false
+    }
     func isMovingStep(id: UUID) -> Bool {
         if case .movingStep(let sid, _, _) = self { return sid == id }
         return false
+    }
+}
+
+// MARK: - Balloon editor delegate
+
+extension AnnotationOverlay: NSTextViewDelegate {
+    /// Keep the balloon editor centred as lines are added or removed.
+    func textDidChange(_ notification: Notification) {
+        if editingBalloonID != nil { layoutBalloonEditor() }
     }
 }
 

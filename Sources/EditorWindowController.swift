@@ -37,6 +37,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var highlightToolButton: NSButton!
     private var spotlightToolButton: NSButton!
     private var stepToolButton:      NSButton!
+    private var balloonToolButton:   NSButton!
     var zoomScroll:      NSScrollView!
     private var zoomLabel:       NSTextField!
     private var cropToolButton:   NSButton!
@@ -80,6 +81,21 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var stepFillColorWell:           NSColorWell!
     private var stepTextColorWell:           NSColorWell!
     private var stepNumberField:             NSTextField!
+    private var balloonShapePicker:          NSSegmentedControl!
+    private var balloonFontPopup:            NSPopUpButton!
+    private var balloonFontSizeSlider:       NSSlider!;  private var balloonFontSizeLabel:       NSTextField!
+    private var balloonTextColorWell:        NSColorWell!
+    private var balloonBorderWeightSlider:   NSSlider!;  private var balloonBorderWeightLabel:   NSTextField!
+    private var balloonBorderColorWell:      NSColorWell!
+    private var balloonFillColorWell:        NSColorWell!
+    private var balloonOpacitySlider:        NSSlider!;  private var balloonOpacityLabel:        NSTextField!
+
+    /// Fonts offered for balloon text (same set as the Text tool).
+    private static let balloonFontNames = [
+        "Helvetica-Bold", "Helvetica", "Arial-BoldMT", "ArialMT",
+        "Courier-Bold", "Courier", "TimesNewRomanPS-BoldMT",
+        "TimesNewRomanPSMT", "Georgia-Bold", "Georgia",
+        "Menlo-Bold", "Menlo-Regular", "Monaco"]
 
     private var toolMode: ToolMode = .none
     private var toolShortcuts = ToolShortcutsConfig.load()
@@ -218,6 +234,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let highlightBtn  = makeToolButton("Highlight")
         let spotlightBtn  = makeToolButton("Spotlight")
         let stepBtn       = makeToolButton("Step")
+        let balloonBtn    = makeToolButton("Balloon")
         cropBtn.toolTip       = "Crop image"
         resizeBtn.toolTip     = "Resize image"
         ocrBtn.toolTip        = "Drag a region to extract text (OCR)"
@@ -226,8 +243,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         highlightBtn.toolTip  = "Highlight a region"
         spotlightBtn.toolTip  = "Spotlight a region (dims surrounding area)"
         stepBtn.toolTip       = "Place numbered step badges (click to place, auto-numbered)"
+        balloonBtn.toolTip    = "Speech / callout balloon with text and draggable tails"
 
-        let toolsStack = NSStackView(views: [cropBtn, resizeBtn, ocrBtn, selectBtn, arrowBtn, textBtn, shapeBtn, blurBtn, highlightBtn, spotlightBtn, stepBtn])
+        let toolsStack = NSStackView(views: [cropBtn, resizeBtn, ocrBtn, selectBtn, arrowBtn, textBtn, balloonBtn, shapeBtn, blurBtn, highlightBtn, spotlightBtn, stepBtn])
         toolsStack.orientation = .horizontal
         toolsStack.spacing = 6
         toolsStack.translatesAutoresizingMaskIntoConstraints = false
@@ -437,6 +455,27 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         stepNumField.integerValue = 1
         stepNumField.widthAnchor.constraint(equalToConstant: 50).isActive = true
 
+        let balloonShapePickerLocal = makeShapeTypePicker()
+        balloonShapePickerLocal.selectedSegment = shapeTypePickerOrder.firstIndex(of: doc.balloonShapeType) ?? 0
+        let balloonFontPopupLocal = NSPopUpButton(frame: .zero, pullsDown: false)
+        balloonFontPopupLocal.controlSize = .small
+        balloonFontPopupLocal.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        Self.balloonFontNames.forEach {
+            balloonFontPopupLocal.addItem(withTitle: $0.replacingOccurrences(of: "-", with: " "))
+        }
+        if let idx = Self.balloonFontNames.firstIndex(of: doc.balloonFontName) {
+            balloonFontPopupLocal.selectItem(at: idx)
+        }
+        let balloonFontSizeSliderLocal = sld(8, 72, Double(doc.balloonFontSize))
+        let balloonFontSizeLabelLocal  = vlbl(fmt(doc.balloonFontSize))
+        let balloonTextColorWellLocal  = well(doc.balloonTextColor)
+        let balloonBorderSliderLocal   = sld(0, 20, Double(doc.balloonBorderWeight))
+        let balloonBorderLabelLocal    = vlbl(fmt(doc.balloonBorderWeight))
+        let balloonBorderColorWellLocal = well(doc.balloonBorderColor)
+        let balloonFillColorWellLocal  = well(doc.balloonFillColor)
+        let balloonOpacitySliderLocal  = sld(10, 100, Double(doc.balloonOpacity * 100))
+        let balloonOpacityLabelLocal   = vlbl(fmtPct(doc.balloonOpacity))
+
         let sb = TabbedEditorSidebar(
             arrowWeightSlider: awSlider, arrowWeightLabel: awLabel, arrowColorWell: acWell,
             textFontPopup: tfPopup,
@@ -460,7 +499,15 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             stepDiameterSlider: stepDiameterSliderLocal, stepDiameterLabel: stepDiameterLabelLocal,
             stepFillColorWell: stepFillColorWellLocal,
             stepTextColorWell: stepTextColorWellLocal,
-            stepNumberField: stepNumField)
+            stepNumberField: stepNumField,
+            balloonShapePicker: balloonShapePickerLocal,
+            balloonFontPopup: balloonFontPopupLocal,
+            balloonFontSizeSlider: balloonFontSizeSliderLocal, balloonFontSizeLabel: balloonFontSizeLabelLocal,
+            balloonTextColorWell: balloonTextColorWellLocal,
+            balloonBorderWeightSlider: balloonBorderSliderLocal, balloonBorderWeightLabel: balloonBorderLabelLocal,
+            balloonBorderColorWell: balloonBorderColorWellLocal,
+            balloonFillColorWell: balloonFillColorWellLocal,
+            balloonOpacitySlider: balloonOpacitySliderLocal, balloonOpacityLabel: balloonOpacityLabelLocal)
         sb.translatesAutoresizingMaskIntoConstraints = false
         sb.addEffectSection("BORDER", toggle: bToggle)
         sb.addEffectRow("Weight", bwSlider, bwLabel)
@@ -524,6 +571,15 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         stepFillColorWell  = stepFillColorWellLocal
         stepTextColorWell  = stepTextColorWellLocal
         stepNumberField    = stepNumField
+        balloonToolButton  = balloonBtn
+        balloonShapePicker = balloonShapePickerLocal
+        balloonFontPopup   = balloonFontPopupLocal
+        balloonFontSizeSlider = balloonFontSizeSliderLocal; balloonFontSizeLabel = balloonFontSizeLabelLocal
+        balloonTextColorWell  = balloonTextColorWellLocal
+        balloonBorderWeightSlider = balloonBorderSliderLocal; balloonBorderWeightLabel = balloonBorderLabelLocal
+        balloonBorderColorWell = balloonBorderColorWellLocal
+        balloonFillColorWell   = balloonFillColorWellLocal
+        balloonOpacitySlider   = balloonOpacitySliderLocal; balloonOpacityLabel = balloonOpacityLabelLocal
 
         super.init(window: win)
         EditorWindowController.shared = self
@@ -580,6 +636,15 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         stepTextColorWell.target       = self; stepTextColorWell.action       = #selector(colorPanelChanged)
         stepNumberField.target         = self; stepNumberField.action         = #selector(stepNumberChanged(_:))
         stepNumberField.delegate       = self
+        balloonBtn.target = self; balloonBtn.action = #selector(toggleBalloonTool(_:))
+        balloonShapePicker.target        = self; balloonShapePicker.action        = #selector(balloonShapeChanged(_:))
+        balloonFontPopup.target          = self; balloonFontPopup.action          = #selector(balloonFontChanged(_:))
+        balloonFontSizeSlider.target     = self; balloonFontSizeSlider.action     = #selector(balloonFontSizeChanged(_:))
+        balloonTextColorWell.target      = self; balloonTextColorWell.action      = #selector(colorPanelChanged)
+        balloonBorderWeightSlider.target = self; balloonBorderWeightSlider.action = #selector(balloonBorderWeightChanged(_:))
+        balloonBorderColorWell.target    = self; balloonBorderColorWell.action    = #selector(colorPanelChanged)
+        balloonFillColorWell.target      = self; balloonFillColorWell.action      = #selector(colorPanelChanged)
+        balloonOpacitySlider.target      = self; balloonOpacitySlider.action      = #selector(balloonOpacityChanged(_:))
 
         (zoomScroll as? ZoomableScrollView)?.onMagnificationChanged = { [weak self] in
             self?.updateZoomLabel()
@@ -613,6 +678,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.currentStepDiameter  = document.stepDiameter
         annotationOverlay.currentStepFillColor = document.stepFillColor
         annotationOverlay.currentStepTextColor = document.stepTextColor
+        applyBalloonDefaults(from: document)
 
         annotationOverlay.imageDisplayRectProvider = { [weak self] in
             guard let iv = self?.captureView, let img = iv.image else { return .zero }
@@ -635,6 +701,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             case .spotlight: self.annotationOverlay.activeTool = .spotlight
             case .step:      self.annotationOverlay.activeTool = .step
             case .select:    self.annotationOverlay.activeTool = .select
+            case .balloon:   self.annotationOverlay.activeTool = .balloon
             case .none:      self.annotationOverlay.activeTool = .none
             }
             self.window?.makeFirstResponder(self.annotationOverlay)
@@ -646,6 +713,21 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             guard let self else { return }
             let type = shape?.shapeType ?? self.grabbitDocument.shapeType
             self.shapeTypePicker.selectedSegment = shapeTypePickerOrder.firstIndex(of: type) ?? 0
+        }
+
+        // Selecting a balloon shows its settings; deselecting shows the defaults
+        // for new balloons again.
+        annotationOverlay.onBalloonSelectionChanged = { [weak self] balloon in
+            guard let self else { return }
+            let d = self.grabbitDocument
+            self.syncBalloonControls(shapeType: balloon?.shapeType ?? d.balloonShapeType,
+                                     fontName: balloon?.fontName ?? d.balloonFontName,
+                                     fontSize: balloon?.fontSize ?? d.balloonFontSize,
+                                     textColor: balloon?.textColor ?? d.balloonTextColor,
+                                     borderWeight: balloon?.borderWeight ?? d.balloonBorderWeight,
+                                     borderColor: balloon?.borderColor ?? d.balloonBorderColor,
+                                     fillColor: balloon?.fillColor ?? d.balloonFillColor,
+                                     opacity: balloon?.opacity ?? d.balloonOpacity)
         }
 
         annotationOverlay.onStepSelectionChanged = { [weak self] badge in
@@ -842,6 +924,17 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         }
     }
 
+    @objc private func toggleBalloonTool(_ sender: NSButton) {
+        if sender.state == .on {
+            syncToolbarState(to: .balloon)
+            annotationOverlay.activeTool = .balloon
+            window?.makeFirstResponder(annotationOverlay)
+        } else {
+            syncToolbarState(to: .none)
+            annotationOverlay.activeTool = .none
+        }
+    }
+
     @objc private func toggleCropTool(_ sender: NSButton) {
         if sender.state == .on {
             syncToolbarState(to: .none)   // crop has no annotation tool equivalent
@@ -866,6 +959,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         spotlightToolButton.state = tool == .spotlight ? .on : .off
         stepToolButton.state      = tool == .step      ? .on : .off
         selectToolButton.state    = tool == .select    ? .on : .off
+        balloonToolButton.state   = tool == .balloon   ? .on : .off
         toolMode = Self.toolMode(for: tool)
         sidebar.setToolMode(toolMode)
     }
@@ -881,6 +975,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         case .spotlight: return .spotlight
         case .step:      return .step
         case .select:    return .select
+        case .balloon:   return .balloon
         case .none:      return .none
         }
     }
@@ -1569,6 +1664,77 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.needsDisplay = true
     }
 
+    // MARK: - Balloon properties
+
+    @objc private func balloonShapeChanged(_ picker: NSSegmentedControl) {
+        guard shapeTypePickerOrder.indices.contains(picker.selectedSegment) else { return }
+        grabbitDocument.balloonShapeType = shapeTypePickerOrder[picker.selectedSegment]
+        annotationOverlay.currentBalloonShapeType = grabbitDocument.balloonShapeType
+        annotationOverlay.updateSelectedBalloon(shapeType: grabbitDocument.balloonShapeType)
+        grabbitDocument.savePrefs()
+    }
+
+    @objc private func balloonFontChanged(_ popup: NSPopUpButton) {
+        guard Self.balloonFontNames.indices.contains(popup.indexOfSelectedItem) else { return }
+        grabbitDocument.balloonFontName = Self.balloonFontNames[popup.indexOfSelectedItem]
+        annotationOverlay.currentBalloonFontName = grabbitDocument.balloonFontName
+        annotationOverlay.updateSelectedBalloon(fontName: grabbitDocument.balloonFontName)
+        grabbitDocument.savePrefs()
+    }
+
+    @objc private func balloonFontSizeChanged(_ s: NSSlider) {
+        grabbitDocument.balloonFontSize = CGFloat(s.doubleValue.rounded())
+        balloonFontSizeLabel.stringValue = fmt(grabbitDocument.balloonFontSize)
+        annotationOverlay.currentBalloonFontSize = grabbitDocument.balloonFontSize
+        annotationOverlay.updateSelectedBalloon(fontSize: grabbitDocument.balloonFontSize)
+        grabbitDocument.savePrefs()
+    }
+
+    @objc private func balloonBorderWeightChanged(_ s: NSSlider) {
+        grabbitDocument.balloonBorderWeight = CGFloat(s.doubleValue.rounded())
+        balloonBorderWeightLabel.stringValue = fmt(grabbitDocument.balloonBorderWeight)
+        annotationOverlay.currentBalloonBorderWeight = grabbitDocument.balloonBorderWeight
+        annotationOverlay.updateSelectedBalloon(borderWeight: grabbitDocument.balloonBorderWeight)
+        grabbitDocument.savePrefs()
+    }
+
+    @objc private func balloonOpacityChanged(_ s: NSSlider) {
+        grabbitDocument.balloonOpacity = CGFloat(s.doubleValue.rounded()) / 100
+        balloonOpacityLabel.stringValue = fmtPct(grabbitDocument.balloonOpacity)
+        annotationOverlay.currentBalloonOpacity = grabbitDocument.balloonOpacity
+        annotationOverlay.updateSelectedBalloon(opacity: grabbitDocument.balloonOpacity)
+        grabbitDocument.savePrefs()
+    }
+
+    /// Shows the given balloon settings in the sidebar controls.
+    private func syncBalloonControls(shapeType: ShapeType, fontName: String, fontSize: CGFloat,
+                                     textColor: NSColor, borderWeight: CGFloat, borderColor: NSColor,
+                                     fillColor: NSColor, opacity: CGFloat) {
+        balloonShapePicker.selectedSegment = shapeTypePickerOrder.firstIndex(of: shapeType) ?? 0
+        if let idx = Self.balloonFontNames.firstIndex(of: fontName) { balloonFontPopup.selectItem(at: idx) }
+        balloonFontSizeSlider.doubleValue     = Double(fontSize)
+        balloonFontSizeLabel.stringValue      = fmt(fontSize)
+        balloonTextColorWell.color            = textColor
+        balloonBorderWeightSlider.doubleValue = Double(borderWeight)
+        balloonBorderWeightLabel.stringValue  = fmt(borderWeight)
+        balloonBorderColorWell.color          = borderColor
+        balloonFillColorWell.color            = fillColor
+        balloonOpacitySlider.doubleValue      = Double(opacity * 100)
+        balloonOpacityLabel.stringValue       = fmtPct(opacity)
+    }
+
+    /// Copies a document's balloon defaults into the overlay's settings for new balloons.
+    private func applyBalloonDefaults(from doc: GrabbitDocument) {
+        annotationOverlay.currentBalloonShapeType    = doc.balloonShapeType
+        annotationOverlay.currentBalloonFontName     = doc.balloonFontName
+        annotationOverlay.currentBalloonFontSize     = doc.balloonFontSize
+        annotationOverlay.currentBalloonTextColor    = doc.balloonTextColor
+        annotationOverlay.currentBalloonBorderWeight = doc.balloonBorderWeight
+        annotationOverlay.currentBalloonBorderColor  = doc.balloonBorderColor
+        annotationOverlay.currentBalloonFillColor    = doc.balloonFillColor
+        annotationOverlay.currentBalloonOpacity      = doc.balloonOpacity
+    }
+
     // MARK: - NSTextFieldDelegate
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -1623,6 +1789,18 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             annotationOverlay.currentStepTextColor = grabbitDocument.stepTextColor
             annotationOverlay.updateSelectedStep(textColor: grabbitDocument.stepTextColor)
             annotationOverlay.needsDisplay = true
+        } else if balloonTextColorWell.isActive {
+            grabbitDocument.balloonTextColor = balloonTextColorWell.color
+            annotationOverlay.currentBalloonTextColor = grabbitDocument.balloonTextColor
+            annotationOverlay.updateSelectedBalloon(textColor: grabbitDocument.balloonTextColor)
+        } else if balloonBorderColorWell.isActive {
+            grabbitDocument.balloonBorderColor = balloonBorderColorWell.color
+            annotationOverlay.currentBalloonBorderColor = grabbitDocument.balloonBorderColor
+            annotationOverlay.updateSelectedBalloon(borderColor: grabbitDocument.balloonBorderColor)
+        } else if balloonFillColorWell.isActive {
+            grabbitDocument.balloonFillColor = balloonFillColorWell.color
+            annotationOverlay.currentBalloonFillColor = grabbitDocument.balloonFillColor
+            annotationOverlay.updateSelectedBalloon(fillColor: grabbitDocument.balloonFillColor)
         }
         grabbitDocument.savePrefs()
     }
@@ -1650,6 +1828,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.currentStepDiameter        = doc.stepDiameter
         annotationOverlay.currentStepFillColor       = doc.stepFillColor
         annotationOverlay.currentStepTextColor       = doc.stepTextColor
+        applyBalloonDefaults(from: doc)
         annotationOverlay.activeTool = .none
     }
 
@@ -1713,6 +1892,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let nextStep = min(99, (doc.stepBadges.map { $0.number }.max() ?? 0) + 1)
         stepNumberField.integerValue = nextStep
         stepNumberField.isEditable   = false
+
+        syncBalloonControls(shapeType: doc.balloonShapeType, fontName: doc.balloonFontName,
+                            fontSize: doc.balloonFontSize, textColor: doc.balloonTextColor,
+                            borderWeight: doc.balloonBorderWeight, borderColor: doc.balloonBorderColor,
+                            fillColor: doc.balloonFillColor, opacity: doc.balloonOpacity)
     }
 
     /// Deactivates all toolbar/annotation tool buttons; called when switching entries.
@@ -1726,6 +1910,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         spotlightToolButton.state = .off
         stepToolButton.state      = .off
         selectToolButton.state    = .off
+        balloonToolButton.state   = .off
         cropToolButton.state      = .off
         toolMode                  = .none
         sidebar.setToolMode(.none)
@@ -1828,6 +2013,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         highlightToolButton.isEnabled = false
         spotlightToolButton.isEnabled = false
         stepToolButton.isEnabled      = false
+        balloonToolButton.isEnabled   = false
         cropToolButton.isEnabled      = false
         resizeToolButton.isEnabled    = false
         ocrToolButton.isEnabled       = false
@@ -1851,6 +2037,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         highlightToolButton.isEnabled = false
         spotlightToolButton.isEnabled = false
         stepToolButton.isEnabled      = false
+        balloonToolButton.isEnabled   = false
         cropToolButton.isEnabled      = false
         resizeToolButton.isEnabled    = false
         ocrToolButton.isEnabled       = false
@@ -1867,6 +2054,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         highlightToolButton.isEnabled = true
         spotlightToolButton.isEnabled = true
         stepToolButton.isEnabled      = true
+        balloonToolButton.isEnabled   = true
         cropToolButton.isEnabled      = true
         resizeToolButton.isEnabled    = true
         ocrToolButton.isEnabled       = true
@@ -1982,6 +2170,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     @objc func activateSpotlightTool(_ sender: Any?) { guard spotlightToolButton.isEnabled else { return }; spotlightToolButton.performClick(nil) }
     @objc func activateStepTool(_ sender: Any?)      { guard stepToolButton.isEnabled      else { return }; stepToolButton.performClick(nil) }
     @objc func activateSelectTool(_ sender: Any?)    { guard selectToolButton.isEnabled    else { return }; selectToolButton.performClick(nil) }
+    @objc func activateBalloonTool(_ sender: Any?)   { guard balloonToolButton.isEnabled   else { return }; balloonToolButton.performClick(nil) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let toolSelectors: [Selector] = [
@@ -1990,7 +2179,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             #selector(activateTextTool(_:)),   #selector(activateShapeTool(_:)),
             #selector(activateBlurTool(_:)),   #selector(activateHighlightTool(_:)),
             #selector(activateSpotlightTool(_:)), #selector(activateStepTool(_:)),
-            #selector(activateSelectTool(_:)),
+            #selector(activateSelectTool(_:)), #selector(activateBalloonTool(_:)),
         ]
         if let action = menuItem.action, toolSelectors.contains(action) {
             return grabbitDocument.hasImage
@@ -2046,6 +2235,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         if matches(toolShortcuts.spotlight), spotlightToolButton.isEnabled { spotlightToolButton.performClick(nil); return true }
         if matches(toolShortcuts.step),      stepToolButton.isEnabled      { stepToolButton.performClick(nil);      return true }
         if matches(toolShortcuts.select),    selectToolButton.isEnabled    { selectToolButton.performClick(nil);    return true }
+        if matches(toolShortcuts.balloon),   balloonToolButton.isEnabled   { balloonToolButton.performClick(nil);   return true }
         return false
     }
 

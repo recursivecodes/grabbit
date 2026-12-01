@@ -18,6 +18,7 @@ class TabbedEditorSidebar: NSView {
     private var highlightPropViews:  [NSView] = []
     private var spotlightPropViews:  [NSView] = []
     private var stepPropViews:       [NSView] = []
+    private var balloonPropViews:    [NSView] = []
 
     init(
         arrowWeightSlider: NSSlider, arrowWeightLabel: NSTextField, arrowColorWell: NSColorWell,
@@ -40,7 +41,15 @@ class TabbedEditorSidebar: NSView {
         stepDiameterSlider: NSSlider, stepDiameterLabel: NSTextField,
         stepFillColorWell: NSColorWell,
         stepTextColorWell: NSColorWell,
-        stepNumberField: NSTextField
+        stepNumberField: NSTextField,
+        balloonShapePicker: NSSegmentedControl,
+        balloonFontPopup: NSPopUpButton,
+        balloonFontSizeSlider: NSSlider, balloonFontSizeLabel: NSTextField,
+        balloonTextColorWell: NSColorWell,
+        balloonBorderWeightSlider: NSSlider, balloonBorderWeightLabel: NSTextField,
+        balloonBorderColorWell: NSColorWell,
+        balloonFillColorWell: NSColorWell,
+        balloonOpacitySlider: NSSlider, balloonOpacityLabel: NSTextField
     ) {
         tabControl = NSSegmentedControl(
             labels: ["Properties", "Effects"],
@@ -348,6 +357,47 @@ class TabbedEditorSidebar: NSView {
         propertiesStack.addArrangedSubview(stepTextColorRow)
         stepPropViews.append(stepTextColorRow)
 
+        // ── Properties: balloon tool section ─────────────────────────────────────
+        let balloonHeader = makeSectionBox("BALLOON")
+        balloonShapePicker.translatesAutoresizingMaskIntoConstraints = false
+        let balloonShapeRow = NSStackView(views: [balloonShapePicker])
+        balloonShapeRow.orientation = .horizontal
+        balloonShapeRow.alignment = .centerY
+        balloonShapeRow.edgeInsets = NSEdgeInsets(top: 4, left: 14, bottom: 4, right: 14)
+        let balloonHelp = NSTextField(wrappingLabelWithString:
+            "Drag to draw (or click). Double-click to edit the text.\n" +
+            "Drag the green + to add a tail; drag a tail's tip back onto the balloon to remove it.")
+        balloonHelp.font = NSFont.systemFont(ofSize: 11)
+        balloonHelp.textColor = .secondaryLabelColor
+        balloonHelp.translatesAutoresizingMaskIntoConstraints = false
+        let balloonHelpBox = NSView()
+        balloonHelpBox.translatesAutoresizingMaskIntoConstraints = false
+        balloonHelpBox.addSubview(balloonHelp)
+        NSLayoutConstraint.activate([
+            balloonHelp.topAnchor.constraint(equalTo: balloonHelpBox.topAnchor, constant: 10),
+            balloonHelp.bottomAnchor.constraint(equalTo: balloonHelpBox.bottomAnchor, constant: -4),
+            balloonHelp.leadingAnchor.constraint(equalTo: balloonHelpBox.leadingAnchor, constant: 14),
+            balloonHelp.trailingAnchor.constraint(equalTo: balloonHelpBox.trailingAnchor, constant: -14),
+        ])
+        let balloonRows: [NSView] = [
+            balloonHeader,
+            balloonShapeRow,
+            makeSidebarRow("Font", balloonFontPopup),
+            makeSidebarRow("Size", balloonFontSizeSlider, balloonFontSizeLabel),
+            makeSidebarRow("Color", balloonTextColorWell),
+            makeSidebarRow("Border", balloonBorderWeightSlider, balloonBorderWeightLabel),
+            makeSidebarRow("Border Color", balloonBorderColorWell),
+            makeSidebarRow("Fill", balloonFillColorWell),
+            makeSidebarRow("Opacity", balloonOpacitySlider, balloonOpacityLabel),
+            balloonHelpBox,
+        ]
+        for row in balloonRows {
+            row.isHidden = true
+            propertiesStack.addArrangedSubview(row)
+            balloonPropViews.append(row)
+        }
+        balloonHelpBox.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
+
         // Start showing Properties tab
         effectsScroll.isHidden = true
 
@@ -397,6 +447,7 @@ class TabbedEditorSidebar: NSView {
         highlightPropViews.forEach { $0.isHidden = !isHighlight }
         spotlightPropViews.forEach { $0.isHidden = !isSpotlight }
         stepPropViews.forEach      { $0.isHidden = !isStep }
+        balloonPropViews.forEach   { $0.isHidden = mode != .balloon }
         if mode != .none && tabControl.selectedSegment != 0 {
             tabControl.selectedSegment = 0
             propertiesScroll.isHidden = false

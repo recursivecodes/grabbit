@@ -126,6 +126,7 @@ extension GrabbitDocument {
         let textAnnotations = self.textAnnotations.filter { included($0.id) }
         let shapes      = self.shapes.filter      { included($0.id) }
         let imageLayers = self.imageLayers.filter { included($0.id) }
+        let balloons    = self.balloons.filter    { included($0.id) }
 
         let ciBase = base.cgImage(forProposedRect: nil, context: nil, hints: nil)
             .map { CIImage(cgImage: $0) }
@@ -253,6 +254,14 @@ extension GrabbitDocument {
                 ctx.interpolationQuality = .high
                 ctx.draw(layer.image, in: pixelRect(layer.rect, size))
                 ctx.restoreGState()
+            })
+        }
+
+        for balloon in balloons {
+            items.append(Item(z: balloon.zOrder) { size in
+                let tips = balloon.tails.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+                BalloonGeometry.draw(balloon, body: pixelRect(balloon.rect, size), tips: tips,
+                                     scale: strokeScale(size))
             })
         }
 

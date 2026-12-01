@@ -25,6 +25,14 @@ enum Prefs {
     static let stepDiameter      = "grabbit.stepDiameter"
     static let stepFillColor     = "grabbit.stepFillColor"
     static let stepTextColor     = "grabbit.stepTextColor"
+    static let balloonShapeType    = "grabbit.balloonShapeType"
+    static let balloonFontName     = "grabbit.balloonFontName"
+    static let balloonFontSize     = "grabbit.balloonFontSize"
+    static let balloonTextColor    = "grabbit.balloonTextColor"
+    static let balloonBorderWeight = "grabbit.balloonBorderWeight"
+    static let balloonBorderColor  = "grabbit.balloonBorderColor"
+    static let balloonFillColor    = "grabbit.balloonFillColor"
+    static let balloonOpacity      = "grabbit.balloonOpacity"
     static let libraryPath       = "grabbit.libraryPath"
     static let footerHeight      = "grabbit.footerHeight"
 }
@@ -63,4 +71,4 @@ func saveString(_ value: String, key: String) {
 
 // MARK: - Tool mode
 
-enum ToolMode { case none, arrow, text, shape, crop, blur, highlight, ocr, spotlight, step, select }
+enum ToolMode { case none, arrow, text, shape, crop, blur, highlight, ocr, spotlight, step, select, balloon }

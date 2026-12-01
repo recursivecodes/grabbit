@@ -229,6 +229,7 @@ struct ToolShortcutsConfig {
     var spotlight: HotkeyConfig
     var step:      HotkeyConfig
     var select:    HotkeyConfig
+    var balloon:   HotkeyConfig
 
     static let `default` = ToolShortcutsConfig(
         crop:      HotkeyConfig(keyCode: UInt32(kVK_ANSI_C), modifiers: UInt32(optionKey | shiftKey)),
@@ -241,7 +242,8 @@ struct ToolShortcutsConfig {
         highlight: HotkeyConfig(keyCode: UInt32(kVK_ANSI_H), modifiers: UInt32(optionKey | shiftKey)),
         spotlight: HotkeyConfig(keyCode: UInt32(kVK_ANSI_L), modifiers: UInt32(optionKey | shiftKey)),
         step:      HotkeyConfig(keyCode: UInt32(kVK_ANSI_1), modifiers: UInt32(optionKey)),
-        select:    HotkeyConfig(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(optionKey | shiftKey))
+        select:    HotkeyConfig(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(optionKey | shiftKey)),
+        balloon:   HotkeyConfig(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(optionKey | shiftKey))
     )
 
     private static let prefix = "grabbit.toolShortcut."
@@ -267,7 +269,8 @@ struct ToolShortcutsConfig {
             highlight: loadTool("highlight", fallback: d.highlight),
             spotlight: loadTool("spotlight", fallback: d.spotlight),
             step:      loadTool("step",      fallback: d.step),
-            select:    loadTool("select",    fallback: d.select)
+            select:    loadTool("select",    fallback: d.select),
+            balloon:   loadTool("balloon",   fallback: d.balloon)
         )
     }
 
@@ -288,5 +291,6 @@ struct ToolShortcutsConfig {
         saveTool("spotlight", spotlight)
         saveTool("step",      step)
         saveTool("select",    select)
+        saveTool("balloon",   balloon)
     }
 }

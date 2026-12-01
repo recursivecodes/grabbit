@@ -37,6 +37,7 @@ class SettingsWindowController: NSWindowController {
     private var spotlightRecorder:  HotkeyRecorderView!
     private var stepRecorder:       HotkeyRecorderView!
     private var selectRecorder:     HotkeyRecorderView!
+    private var balloonRecorder:    HotkeyRecorderView!
 
     private static var shared: SettingsWindowController?
 
@@ -65,7 +66,7 @@ class SettingsWindowController: NSWindowController {
         self.currentToolShortcuts = toolShortcuts
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 714),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 748),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -220,6 +221,10 @@ class SettingsWindowController: NSWindowController {
         let selectLabel = makeRowLabel("Selection")
         selectRecorder  = makeRecorder(currentToolShortcuts.select)
         selectRecorder.onConfigChanged = { [weak self] cfg in guard let self else { return }; self.currentToolShortcuts.select = cfg }
+
+        let balloonLabel = makeRowLabel("Balloon")
+        balloonRecorder  = makeRecorder(currentToolShortcuts.balloon)
+        balloonRecorder.onConfigChanged = { [weak self] cfg in guard let self else { return }; self.currentToolShortcuts.balloon = cfg }
 
         // ── Library separator ────────────────────────────────────────────────────
         let libSep = NSBox()
@@ -435,7 +440,15 @@ class SettingsWindowController: NSWindowController {
             selectRecorder.heightAnchor.constraint(equalToConstant: 26),
 
             // Library separator
-            libSep.topAnchor.constraint(equalTo: selectRecorder.bottomAnchor, constant: 16),
+            balloonLabel.topAnchor.constraint(equalTo: selectRecorder.bottomAnchor, constant: 8),
+            balloonLabel.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 20),
+            balloonLabel.widthAnchor.constraint(equalToConstant: 100),
+            balloonRecorder.centerYAnchor.constraint(equalTo: balloonLabel.centerYAnchor),
+            balloonRecorder.leadingAnchor.constraint(equalTo: balloonLabel.trailingAnchor, constant: 8),
+            balloonRecorder.widthAnchor.constraint(equalToConstant: 120),
+            balloonRecorder.heightAnchor.constraint(equalToConstant: 26),
+
+            libSep.topAnchor.constraint(equalTo: balloonRecorder.bottomAnchor, constant: 16),
             libSep.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 20),
             libSep.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -20),
             libSep.heightAnchor.constraint(equalToConstant: 1),
@@ -488,6 +501,7 @@ class SettingsWindowController: NSWindowController {
         spotlightRecorder?.setConfig(currentToolShortcuts.spotlight)
         stepRecorder?.setConfig(currentToolShortcuts.step)
         selectRecorder?.setConfig(currentToolShortcuts.select)
+        balloonRecorder?.setConfig(currentToolShortcuts.balloon)
         libraryPathField?.stringValue = LibraryManager.shared.libraryPath
         refreshPreview()
     }

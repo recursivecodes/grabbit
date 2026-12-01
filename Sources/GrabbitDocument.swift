@@ -71,6 +71,14 @@ class GrabbitDocument: NSDocument {
     var stepDiameter:  CGFloat
     var stepFillColor: NSColor
     var stepTextColor: NSColor
+    var balloonShapeType:    ShapeType
+    var balloonFontName:     String
+    var balloonFontSize:     CGFloat
+    var balloonTextColor:    NSColor
+    var balloonBorderWeight: CGFloat
+    var balloonBorderColor:  NSColor
+    var balloonFillColor:    NSColor
+    var balloonOpacity:      CGFloat
 
     // Annotation arrays.
     private(set) var arrows:          [Arrow]          = []
@@ -81,6 +89,7 @@ class GrabbitDocument: NSDocument {
     private(set) var spotlights:      [Spotlight]      = []
     private(set) var stepBadges:      [StepBadge]      = []
     private(set) var imageLayers:     [ImageLayer]     = []
+    private(set) var balloons:        [Balloon]        = []
 
     // Z-order counter — only ever incremented, never decremented.
     var zOrderCounter: Int = 0
@@ -142,6 +151,8 @@ class GrabbitDocument: NSDocument {
         stepDiameter  = CGFloat(loadDouble(Prefs.stepDiameter,  default: 80))
         stepFillColor = loadColor(Prefs.stepFillColor,           default: .systemBlue)
         stepTextColor = loadColor(Prefs.stepTextColor,           default: .white)
+        (balloonShapeType, balloonFontName, balloonFontSize, balloonTextColor,
+         balloonBorderWeight, balloonBorderColor, balloonFillColor, balloonOpacity) = Self.loadBalloonDefaults()
 
         super.init()
         // A freshly captured/opened image is immediately dirty — it hasn't been saved yet.
@@ -182,6 +193,8 @@ class GrabbitDocument: NSDocument {
         stepDiameter  = CGFloat(loadDouble(Prefs.stepDiameter,  default: 32))
         stepFillColor = loadColor(Prefs.stepFillColor,           default: .systemBlue)
         stepTextColor = loadColor(Prefs.stepTextColor,           default: .white)
+        (balloonShapeType, balloonFontName, balloonFontSize, balloonTextColor,
+         balloonBorderWeight, balloonBorderColor, balloonFillColor, balloonOpacity) = Self.loadBalloonDefaults()
 
         super.init()
     }
@@ -224,6 +237,7 @@ class GrabbitDocument: NSDocument {
         arrows.removeAll(); textAnnotations.removeAll()
         shapes.removeAll(); blurRegions.removeAll(); highlights.removeAll()
         spotlights.removeAll(); stepBadges.removeAll(); imageLayers.removeAll()
+        balloons.removeAll()
         baseImageModified = false
     }
 
@@ -336,6 +350,7 @@ class GrabbitDocument: NSDocument {
         let prevSpotlights  = spotlights
         let prevSteps       = stepBadges
         let prevLayers      = imageLayers
+        let prevBalloons    = balloons
         let prevZOrder      = zOrderCounter
 
         undoManager?.registerUndo(withTarget: self) { doc in
@@ -344,7 +359,8 @@ class GrabbitDocument: NSDocument {
                 arrows: prevArrows, texts: prevTexts,
                 shapes: prevShapes, blurs: prevBlurs,
                 highlights: prevHighlights, spotlights: prevSpotlights,
-                steps: prevSteps, layers: prevLayers, zOrder: prevZOrder
+                steps: prevSteps, layers: prevLayers, balloons: prevBalloons,
+                zOrder: prevZOrder
             )
         }
         undoManager?.setActionName("Load Image")
@@ -354,6 +370,7 @@ class GrabbitDocument: NSDocument {
         arrows.removeAll(); textAnnotations.removeAll()
         shapes.removeAll(); blurRegions.removeAll(); highlights.removeAll()
         spotlights.removeAll(); stepBadges.removeAll(); imageLayers.removeAll()
+        balloons.removeAll()
         zOrderCounter = 0
         updateChangeCount(.changeDone)
         onImageChanged?()
@@ -364,7 +381,8 @@ class GrabbitDocument: NSDocument {
                                   arrows: [Arrow], texts: [TextAnnotation],
                                   shapes: [Shape], blurs: [BlurRegion],
                                   highlights: [Highlight], spotlights: [Spotlight],
-                                  steps: [StepBadge], layers: [ImageLayer], zOrder: Int) {
+                                  steps: [StepBadge], layers: [ImageLayer],
+                                  balloons: [Balloon], zOrder: Int) {
         let prevImage      = currentImage
         let prevHasImage   = self.hasImage
         let prevArrows     = self.arrows
@@ -375,6 +393,7 @@ class GrabbitDocument: NSDocument {
         let prevSpotlights = self.spotlights
         let prevSteps      = stepBadges
         let prevLayers     = imageLayers
+        let prevBalloons   = self.balloons
         let prevZOrder     = zOrderCounter
 
         undoManager?.registerUndo(withTarget: self) { doc in
@@ -383,7 +402,8 @@ class GrabbitDocument: NSDocument {
                 arrows: prevArrows, texts: prevTexts,
                 shapes: prevShapes, blurs: prevBlurs,
                 highlights: prevHighlights, spotlights: prevSpotlights,
-                steps: prevSteps, layers: prevLayers, zOrder: prevZOrder
+                steps: prevSteps, layers: prevLayers, balloons: prevBalloons,
+                zOrder: prevZOrder
             )
         }
 
@@ -397,6 +417,7 @@ class GrabbitDocument: NSDocument {
         self.spotlights   = spotlights
         self.stepBadges   = steps
         imageLayers       = layers
+        self.balloons     = balloons
         zOrderCounter     = zOrder
         updateChangeCount(.changeDone)
         onImageChanged?()
@@ -421,9 +442,11 @@ class GrabbitDocument: NSDocument {
         let prevArrows = arrows
         let prevTexts  = textAnnotations
         let prevSteps  = stepBadges
+        let prevBalloons = balloons
 
         undoManager?.registerUndo(withTarget: self) { doc in
-            doc.restoreAfterResize(image: prev, arrows: prevArrows, texts: prevTexts, steps: prevSteps)
+            doc.restoreAfterResize(image: prev, arrows: prevArrows, texts: prevTexts, steps: prevSteps,
+                                   balloons: prevBalloons)
         }
         undoManager?.setActionName("Resize")
 
@@ -438,6 +461,11 @@ class GrabbitDocument: NSDocument {
                 return t
             }
             stepBadges = stepBadges.map { var s = $0; s.diameter = max(8, s.diameter * scale); return s }
+            balloons = balloons.map { var b = $0
+                b.fontSize     = max(1, b.fontSize * scale)
+                b.borderWeight = max(0, b.borderWeight * scale)
+                return b
+            }
         }
 
         currentImage = image
@@ -449,19 +477,22 @@ class GrabbitDocument: NSDocument {
     /// Restores image + scaled annotations directly, without re-applying scale logic.
     /// Used exclusively as the undo target for applyResize.
     private func restoreAfterResize(image: NSImage, arrows: [Arrow], texts: [TextAnnotation],
-                                    steps: [StepBadge]) {
+                                    steps: [StepBadge], balloons: [Balloon]) {
         let prev       = currentImage
         let prevArrows = self.arrows
         let prevTexts  = textAnnotations
         let prevSteps  = stepBadges
+        let prevBalloons = self.balloons
 
         undoManager?.registerUndo(withTarget: self) { doc in
-            doc.restoreAfterResize(image: prev, arrows: prevArrows, texts: prevTexts, steps: prevSteps)
+            doc.restoreAfterResize(image: prev, arrows: prevArrows, texts: prevTexts, steps: prevSteps,
+                                   balloons: prevBalloons)
         }
 
         self.arrows          = arrows
         self.textAnnotations = texts
         self.stepBadges      = steps
+        self.balloons        = balloons
         currentImage         = image
         updateChangeCount(.changeDone)
         onImageChanged?()
@@ -793,6 +824,59 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    func addBalloon(_ balloon: Balloon) {
+        undoManager?.registerUndo(withTarget: self) { [id = balloon.id] doc in
+            doc.removeBalloon(id: id)
+        }
+        undoManager?.setActionName("Add Balloon")
+        balloons.append(balloon)
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
+    func removeBalloon(id: UUID) {
+        guard let idx = balloons.firstIndex(where: { $0.id == id }) else { return }
+        let balloon = balloons[idx]
+        undoManager?.registerUndo(withTarget: self) { doc in
+            doc.addBalloon(balloon)
+        }
+        undoManager?.setActionName("Delete Balloon")
+        balloons.remove(at: idx)
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
+    func updateBalloon(id: UUID, rect: CGRect? = nil, shapeType: ShapeType? = nil,
+                       tails: [CGPoint]? = nil, text: String? = nil,
+                       fontName: String? = nil, fontSize: CGFloat? = nil, textColor: NSColor? = nil,
+                       borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
+                       fillColor: NSColor? = nil, opacity: CGFloat? = nil,
+                       actionName: String = "Edit Balloon") {
+        guard let idx = balloons.firstIndex(where: { $0.id == id }) else { return }
+        let prev = balloons[idx]
+        undoManager?.registerUndo(withTarget: self) { doc in
+            doc.updateBalloon(id: id, rect: prev.rect, shapeType: prev.shapeType, tails: prev.tails,
+                              text: prev.text, fontName: prev.fontName, fontSize: prev.fontSize,
+                              textColor: prev.textColor, borderWeight: prev.borderWeight,
+                              borderColor: prev.borderColor, fillColor: prev.fillColor,
+                              opacity: prev.opacity, actionName: actionName)
+        }
+        undoManager?.setActionName(actionName)
+        if let v = rect         { balloons[idx].rect         = v }
+        if let v = shapeType    { balloons[idx].shapeType    = v }
+        if let v = tails        { balloons[idx].tails        = v }
+        if let v = text         { balloons[idx].text         = v }
+        if let v = fontName     { balloons[idx].fontName     = v }
+        if let v = fontSize     { balloons[idx].fontSize     = v }
+        if let v = textColor    { balloons[idx].textColor    = v }
+        if let v = borderWeight { balloons[idx].borderWeight = v }
+        if let v = borderColor  { balloons[idx].borderColor  = v }
+        if let v = fillColor    { balloons[idx].fillColor    = v }
+        if let v = opacity      { balloons[idx].opacity      = v }
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+    }
+
     /// Removes any mix of annotations / layers as one undoable action.
     func removeAnnotations(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
@@ -844,11 +928,12 @@ class GrabbitDocument: NSDocument {
         let image = currentImage, has = hasImage
         let a = arrows, t = textAnnotations, sh = shapes, b = blurRegions
         let h = highlights, sp = spotlights, st = stepBadges, l = imageLayers
+        let bl = balloons
         let z = zOrderCounter
         undoManager?.registerUndo(withTarget: self) { doc in
             doc.restoreFullState(image: image, hasImage: has, arrows: a, texts: t,
                                  shapes: sh, blurs: b, highlights: h, spotlights: sp,
-                                 steps: st, layers: l, zOrder: z)
+                                 steps: st, layers: l, balloons: bl, zOrder: z)
         }
         undoManager?.setActionName(actionName)
     }
@@ -862,6 +947,7 @@ class GrabbitDocument: NSDocument {
         spotlights.removeAll      { ids.contains($0.id) }
         stepBadges.removeAll      { ids.contains($0.id) }
         imageLayers.removeAll     { ids.contains($0.id) }
+        balloons.removeAll        { ids.contains($0.id) }
     }
 
     // MARK: - Z-order mutations (undoable)
@@ -890,6 +976,7 @@ class GrabbitDocument: NSDocument {
         spotlights.forEach      { all.append(($0.id, $0.zOrder)) }
         stepBadges.forEach      { all.append(($0.id, $0.zOrder)) }
         imageLayers.forEach     { all.append(($0.id, $0.zOrder)) }
+        balloons.forEach        { all.append(($0.id, $0.zOrder)) }
         return all.sorted { $0.1 < $1.1 }
     }
 
@@ -902,6 +989,7 @@ class GrabbitDocument: NSDocument {
         if let i = spotlights.firstIndex(where: { $0.id == id })      { spotlights[i].zOrder = z }
         if let i = stepBadges.firstIndex(where: { $0.id == id })      { stepBadges[i].zOrder = z }
         if let i = imageLayers.firstIndex(where: { $0.id == id })     { imageLayers[i].zOrder = z }
+        if let i = balloons.firstIndex(where: { $0.id == id })        { balloons[i].zOrder = z }
     }
 
     // MARK: - Preferences persistence
@@ -929,6 +1017,28 @@ class GrabbitDocument: NSDocument {
         saveDouble(Double(stepDiameter),      key: Prefs.stepDiameter)
         saveColor(stepFillColor,              key: Prefs.stepFillColor)
         saveColor(stepTextColor,              key: Prefs.stepTextColor)
+        saveString(CodableShapeType(balloonShapeType).rawValue, key: Prefs.balloonShapeType)
+        saveString(balloonFontName,           key: Prefs.balloonFontName)
+        saveDouble(Double(balloonFontSize),   key: Prefs.balloonFontSize)
+        saveColor(balloonTextColor,           key: Prefs.balloonTextColor)
+        saveDouble(Double(balloonBorderWeight), key: Prefs.balloonBorderWeight)
+        saveColor(balloonBorderColor,         key: Prefs.balloonBorderColor)
+        saveColor(balloonFillColor,           key: Prefs.balloonFillColor)
+        saveDouble(Double(balloonOpacity),    key: Prefs.balloonOpacity)
+    }
+
+    private static func loadBalloonDefaults() -> (ShapeType, String, CGFloat, NSColor,
+                                                   CGFloat, NSColor, NSColor, CGFloat) {
+        let shape = CodableShapeType(rawValue: loadString(Prefs.balloonShapeType, default: ""))?.shapeType
+            ?? .roundedRectangle
+        return (shape,
+                loadString(Prefs.balloonFontName, default: "Helvetica"),
+                CGFloat(loadDouble(Prefs.balloonFontSize, default: 24)),
+                loadColor(Prefs.balloonTextColor, default: .black),
+                CGFloat(loadDouble(Prefs.balloonBorderWeight, default: 2)),
+                loadColor(Prefs.balloonBorderColor, default: .systemRed),
+                loadColor(Prefs.balloonFillColor, default: .white),
+                CGFloat(loadDouble(Prefs.balloonOpacity, default: 1)))
     }
 
     // MARK: - Apply saved annotation data (bypasses undo stack)
@@ -971,6 +1081,7 @@ class GrabbitDocument: NSDocument {
         spotlights      = data.spotlights.map      { $0.spotlight }
         stepBadges      = data.stepBadges.map      { $0.stepBadge }
         imageLayers     = (data.imageLayers ?? []).compactMap { $0.imageLayer }
+        balloons        = (data.balloons ?? []).map { $0.balloon }
         zOrderCounter   = data.zOrderCounter
 
         isDirty = false

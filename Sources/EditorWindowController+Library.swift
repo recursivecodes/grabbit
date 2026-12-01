@@ -28,7 +28,7 @@ extension EditorWindowController {
             var updatedEntry = entry
             let hasAnnotations = doc.arrows.count + doc.textAnnotations.count +
                 doc.shapes.count + doc.blurRegions.count + doc.highlights.count +
-                doc.spotlights.count + doc.stepBadges.count > 0
+                doc.spotlights.count + doc.stepBadges.count + doc.balloons.count > 0
             if hasAnnotations {
                 let rendered = doc.rendered()
                 updatedEntry.thumbnailImage = LibraryManager.shared.makeThumbnail(rendered)

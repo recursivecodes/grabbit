@@ -323,6 +323,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         toolMenuItems += [
             addTool("Arrow",        action: #selector(EditorWindowController.activateArrowTool(_:)),       config: sc.arrow),
             addTool("Text",         action: #selector(EditorWindowController.activateTextTool(_:)),        config: sc.text),
+            addTool("Balloon",      action: #selector(EditorWindowController.activateBalloonTool(_:)),     config: sc.balloon),
             addTool("Shape",        action: #selector(EditorWindowController.activateShapeTool(_:)),       config: sc.shape),
             addTool("Blur",         action: #selector(EditorWindowController.activateBlurTool(_:)),        config: sc.blur),
             addTool("Highlight",    action: #selector(EditorWindowController.activateHighlightTool(_:)),   config: sc.highlight),
@@ -336,7 +337,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
     private func updateToolMenuKeyEquivalents(_ shortcuts: ToolShortcutsConfig) {
         let configs: [HotkeyConfig] = [
             shortcuts.crop, shortcuts.resize, shortcuts.ocr, shortcuts.select,
-            shortcuts.arrow, shortcuts.text, shortcuts.shape,
+            shortcuts.arrow, shortcuts.text, shortcuts.balloon, shortcuts.shape,
             shortcuts.blur, shortcuts.highlight, shortcuts.spotlight, shortcuts.step,
         ]
         for (item, config) in zip(toolMenuItems, configs) {

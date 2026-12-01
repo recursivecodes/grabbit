@@ -178,6 +178,33 @@ struct CodableStepBadge: Codable {
     }
 }
 
+struct CodableBalloon: Codable {
+    let id: UUID; let zOrder: Int
+    let rect: CodableRect; let shapeType: CodableShapeType
+    let tails: [CodablePoint]
+    let text: String
+    let fontName: String; let fontSize: Double; let textColor: CodableColor
+    let borderWeight: Double; let borderColor: CodableColor; let fillColor: CodableColor
+    let opacity: Double
+    init(_ b: Balloon) {
+        id = b.id; zOrder = b.zOrder
+        rect = CodableRect(b.rect); shapeType = CodableShapeType(b.shapeType)
+        tails = b.tails.map(CodablePoint.init)
+        text = b.text
+        fontName = b.fontName; fontSize = Double(b.fontSize); textColor = CodableColor(b.textColor)
+        borderWeight = Double(b.borderWeight)
+        borderColor = CodableColor(b.borderColor); fillColor = CodableColor(b.fillColor)
+        opacity = Double(b.opacity)
+    }
+    var balloon: Balloon {
+        Balloon(id: id, zOrder: zOrder, rect: rect.cgRect, shapeType: shapeType.shapeType,
+                tails: tails.map(\.cgPoint), text: text,
+                fontName: fontName, fontSize: CGFloat(fontSize), textColor: textColor.nsColor,
+                borderWeight: CGFloat(borderWeight), borderColor: borderColor.nsColor,
+                fillColor: fillColor.nsColor, opacity: CGFloat(opacity))
+    }
+}
+
 /// Image layers store their bitmap as PNG data, which JSONEncoder writes as base64.
 struct CodableImageLayer: Codable {
     let id: UUID; let zOrder: Int
@@ -248,6 +275,8 @@ struct GrabbitDocumentData: Codable {
     var zOrderCounter: Int
     // Optional so sidecars written before image layers existed still decode.
     var imageLayers: [CodableImageLayer]? = nil
+    // Optional so sidecars written before balloons existed still decode.
+    var balloons: [CodableBalloon]? = nil
 }
 
 // MARK: - GrabbitDocument encode
@@ -291,7 +320,8 @@ extension GrabbitDocument {
             spotlights: spotlights.map(CodableSpotlight.init),
             stepBadges: stepBadges.map(CodableStepBadge.init),
             zOrderCounter: zOrderCounter,
-            imageLayers: imageLayers.compactMap(CodableImageLayer.init)
+            imageLayers: imageLayers.compactMap(CodableImageLayer.init),
+            balloons: balloons.map(CodableBalloon.init)
         )
     }
 }

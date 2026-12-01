@@ -21,6 +21,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Annotation tools**
   - Arrows — click-drag to draw; drag the tail handle to reposition; drag the body to move
   - Text — click to place, double-click to edit inline; configurable font, size, color, and outline
+  - Balloon — speech / callout balloons (rectangle, rounded or round) with centred text and any number of draggable tails; configurable font, size, colour, border, fill and opacity
   - Shapes — rectangle, circle, rounded rectangle (adjustable corner radius) with configurable border and fill
   - Blur / Pixelate — draw a rectangle to obscure any region; choose Gaussian Blur or Pixelate style; intensity slider 1–100
   - Highlight — draw a semi-transparent color band over any region; configurable color and opacity
@@ -133,6 +134,7 @@ Select a tool from the toolbar at the top of the editor:
 |------|-----------|
 | **Arrow** | Click-drag to draw. Drag the tail handle to reposition the start point. Drag the body to move the whole arrow. |
 | **Text** | Click to place a text box. Double-click an existing label to edit it inline. Drag to reposition. |
+| **Balloon** | Click-drag to draw a balloon (or click for a default size) and type its text; double-click a balloon to edit the text again. A selected balloon shows a green **+** on its bottom edge: drag it out to add a tail. Drag a tail's orange tip to aim it, or drop it back onto the balloon to remove the tail (right-click → Add Tail also works). Choose the shape (rectangle, rounded, round), font, size, colour, border, border colour, fill and opacity in the sidebar. |
 | **Shape** | Click-drag to draw. Drag the corner handles to resize. Drag the body to move. On a selected rounded rectangle, drag the yellow diamond on the top edge to change the corner radius. |
 | **Blur / Pixelate** | Click-drag to draw a blur region. Choose Gaussian Blur or Pixelate in the sidebar. Use the Intensity slider to control how strongly the content is obscured. |
 | **Highlight** | Click-drag to draw a highlight band. Choose the color and opacity in the sidebar. |
@@ -201,7 +203,8 @@ Sources/
   SettingsWindowController.swift — settings dialog with hotkey recorder
   CaptureSession.swift          — screen capture via CGDisplayCreateImage
   OverlayWindowController.swift — full-screen selection overlay
-  AnnotationOverlay.swift       — annotation rendering and interaction (arrows, text, shapes, blur, highlight, spotlight, step, OCR)
+  AnnotationOverlay.swift       — annotation rendering and interaction (arrows, text, balloons, shapes, blur, highlight, spotlight, step, OCR)
+  Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
   EditorWindowController.swift  — editor window, sidebar, zoom, export
 
 Resources/
