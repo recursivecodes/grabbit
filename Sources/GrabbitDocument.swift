@@ -2,6 +2,27 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
+// MARK: - AnnotationClipboard
+
+/// Copied annotations / layers, kept as real objects so a paste recreates
+/// them with their type (a balloon stays a balloon, text stays editable).
+struct AnnotationClipboard {
+    var arrows: [Arrow] = []
+    var texts: [TextAnnotation] = []
+    var shapes: [Shape] = []
+    var blurs: [BlurRegion] = []
+    var highlights: [Highlight] = []
+    var spotlights: [Spotlight] = []
+    var steps: [StepBadge] = []
+    var layers: [ImageLayer] = []
+    var balloons: [Balloon] = []
+
+    var count: Int {
+        arrows.count + texts.count + shapes.count + blurs.count + highlights.count
+            + spotlights.count + steps.count + layers.count + balloons.count
+    }
+}
+
 // MARK: - GrabbitDocument
 //
 // The NSDocument subclass that owns all model state for one editor session.
@@ -887,6 +908,84 @@ class GrabbitDocument: NSDocument {
         updateChangeCount(.changeDone)
         onImageChanged?()
         onAnnotationsChanged?()
+    }
+
+    /// The given annotations / layers as a clipboard snapshot.
+    func clipboard(for ids: Set<UUID>) -> AnnotationClipboard {
+        var c = AnnotationClipboard()
+        c.arrows     = arrows.filter          { ids.contains($0.id) }
+        c.texts      = textAnnotations.filter { ids.contains($0.id) }
+        c.shapes     = shapes.filter          { ids.contains($0.id) }
+        c.blurs      = blurRegions.filter     { ids.contains($0.id) }
+        c.highlights = highlights.filter      { ids.contains($0.id) }
+        c.spotlights = spotlights.filter      { ids.contains($0.id) }
+        c.steps      = stepBadges.filter      { ids.contains($0.id) }
+        c.layers     = imageLayers.filter     { ids.contains($0.id) }
+        c.balloons   = balloons.filter        { ids.contains($0.id) }
+        return c
+    }
+
+    /// Adds copies of the clipboard's items, moved by `offset` (normalized),
+    /// with new ids, on top of everything but in their original relative
+    /// order — one undoable "Paste". Returns the new items' ids.
+    @discardableResult
+    func paste(_ c: AnnotationClipboard, offset: CGVector) -> Set<UUID> {
+        guard c.count > 0 else { return [] }
+        registerFullStateUndo("Paste")
+        // New z-orders, on top of everything, in the copied items' original order.
+        var oldZ: [(id: UUID, z: Int)] = []
+        c.arrows.forEach     { oldZ.append(($0.id, $0.zOrder)) }
+        c.texts.forEach      { oldZ.append(($0.id, $0.zOrder)) }
+        c.shapes.forEach     { oldZ.append(($0.id, $0.zOrder)) }
+        c.blurs.forEach      { oldZ.append(($0.id, $0.zOrder)) }
+        c.highlights.forEach { oldZ.append(($0.id, $0.zOrder)) }
+        c.spotlights.forEach { oldZ.append(($0.id, $0.zOrder)) }
+        c.steps.forEach      { oldZ.append(($0.id, $0.zOrder)) }
+        c.layers.forEach     { oldZ.append(($0.id, $0.zOrder)) }
+        c.balloons.forEach   { oldZ.append(($0.id, $0.zOrder)) }
+        var newZ: [UUID: Int] = [:]
+        for entry in oldZ.sorted(by: { $0.z < $1.z }) { newZ[entry.id] = nextZOrder() }
+
+        var ids = Set<UUID>()
+        func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + offset.dx, y: p.y + offset.dy) }
+        func moved(_ r: CGRect) -> CGRect { r.offsetBy(dx: offset.dx, dy: offset.dy) }
+        /// A copy with a fresh id and its new z-order (`zOrder` set by the caller's closure).
+        func fresh(_ oldID: UUID, _ make: (UUID, Int) -> Void) {
+            let id = UUID(); ids.insert(id); make(id, newZ[oldID] ?? nextZOrder())
+        }
+        for x in c.arrows {
+            fresh(x.id) { id, z in var a = x; a.id = id; a.zOrder = z
+                a.start = moved(a.start); a.end = moved(a.end); arrows.append(a) }
+        }
+        for x in c.texts {
+            fresh(x.id) { id, z in var t = x; t.id = id; t.zOrder = z
+                t.position = moved(t.position); textAnnotations.append(t) }
+        }
+        for x in c.shapes {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.rect = moved(v.rect); shapes.append(v) }
+        }
+        for x in c.blurs {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.rect = moved(v.rect); blurRegions.append(v) }
+        }
+        for x in c.highlights {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.rect = moved(v.rect); highlights.append(v) }
+        }
+        for x in c.spotlights {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.rect = moved(v.rect); spotlights.append(v) }
+        }
+        for x in c.steps {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.center = moved(v.center); stepBadges.append(v) }
+        }
+        for x in c.layers {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.rect = moved(v.rect); imageLayers.append(v) }
+        }
+        for x in c.balloons {
+            fresh(x.id) { id, z in var v = x; v.id = id; v.zOrder = z; v.rect = moved(v.rect)
+                v.tails = v.tails.map(moved); balloons.append(v) }
+        }
+        updateChangeCount(.changeDone)
+        onAnnotationsChanged?()
+        return ids
     }
 
     /// Removes any mix of annotations / layers as one undoable action.

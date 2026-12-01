@@ -47,6 +47,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     /// The most recent region copy, so ⌘V can paste it at its original position
     /// (offset slightly) and without a PNG round-trip through the pasteboard.
     private var lastRegionCopy: (image: CGImage, rect: CGRect, changeCount: Int)?
+    /// The most recent copy of annotations / layers (⌘C with items selected),
+    /// pasted back as real objects while the pasteboard still holds that copy.
+    /// `pastes` counts pastes so each one lands a step further along.
+    private var lastItemsCopy: (items: AnnotationClipboard, changeCount: Int, pastes: Int)?
     var cropOverlay:              CropOverlayView!
     private var placeholderLabel: NSTextField!
 
@@ -1016,6 +1020,19 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let baseSize = grabbitDocument.displayedBaseImage.size
         guard baseSize.width > 0, baseSize.height > 0 else { return }
 
+        // Our own copy of annotations: recreate them as the same kinds of object.
+        if let copy = lastItemsCopy, copy.changeCount == pb.changeCount {
+            let step = CGFloat(copy.pastes + 1)
+            let offset = CGVector(dx: step * 12 / max(1, annotationOverlay.imageDisplayRect.width),
+                                  dy: -step * 12 / max(1, annotationOverlay.imageDisplayRect.height))
+            let ids = grabbitDocument.paste(copy.items, offset: offset)
+            lastItemsCopy?.pastes += 1
+            if annotationOverlay.activeTool != .select { activateSelectMode() }
+            annotationOverlay.select(ids: ids)
+            window?.makeFirstResponder(annotationOverlay)
+            return
+        }
+
         let image: CGImage
         let rect: CGRect
         if let last = lastRegionCopy, last.changeCount == pb.changeCount {
@@ -1964,17 +1981,31 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.updateChangeCount(.changeCleared)
     }
 
-    /// Copies the selected screenshot region when there is one (and `region`
-    /// is true), otherwise the whole rendered image.
+    /// Copies what's selected (when `region` is true): the selected screenshot
+    /// area, or else the selected items / layers as they look. With nothing
+    /// selected (or `region` false) it copies the whole rendered image.
     private func copyToClipboard(region: Bool = true) {
         annotationOverlay.finalizeEditing()
         let pb = NSPasteboard.general
-        if region, let sel = annotationOverlay.selectionRect {
-            guard let region = grabbitDocument.basePixels(in: sel) else { NSSound.beep(); return }
+        func put(_ image: CGImage, from rect: CGRect) {
             pb.clearContents()
-            pb.writeObjects([NSImage(cgImage: region,
-                                     size: NSSize(width: region.width, height: region.height))])
-            lastRegionCopy = (region, sel, pb.changeCount)
+            pb.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
+            lastRegionCopy = (image, rect, pb.changeCount)   // so ⌘V pastes it back in place
+        }
+        if region, let sel = annotationOverlay.selectionRect {
+            guard let pixels = grabbitDocument.basePixels(in: sel) else { NSSound.beep(); return }
+            put(pixels, from: sel)
+            return
+        }
+        let ids = annotationOverlay.selectedAnnotationIDs
+        if region, !ids.isEmpty {
+            // Keep the objects themselves for pasting here (types preserved), and
+            // put a picture of them on the pasteboard for other apps.
+            pb.clearContents()
+            if let (image, _) = grabbitDocument.renderedLayer(only: ids, displayWidth: captureView.bounds.width) {
+                pb.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
+            }
+            lastItemsCopy = (grabbitDocument.clipboard(for: ids), pb.changeCount, 0)
             return
         }
         let displayWidth = captureView.bounds.width

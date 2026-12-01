@@ -2733,6 +2733,15 @@ class AnnotationOverlay: NSView {
         needsDisplay = true
     }
 
+    /// Selects the given items (e.g. right after they were pasted).
+    func select(ids: Set<UUID>) {
+        clearAllSelections()
+        var rest = ids
+        if let first = ids.first { setPrimarySelection(first); rest.remove(first) }
+        extraSelectedIDs = rest
+        needsDisplay = true
+    }
+
     /// Selects the given image layer (e.g. right after it was pasted).
     func selectImageLayer(id: UUID) {
         clearAllSelections()
