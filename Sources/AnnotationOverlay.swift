@@ -2285,9 +2285,22 @@ class AnnotationOverlay: NSView {
         let font = NSFont(name: ann.fontName, size: ann.fontSize)
                    ?? NSFont.boldSystemFont(ofSize: ann.fontSize)
 
-        let tv = EscapableTextView(frame: CGRect(x: pt.x, y: pt.y - ann.fontSize * 0.2,
-                                                  width: max(120, ann.fontSize * 8),
-                                                  height: ann.fontSize * 2))
+        // Place the editor exactly over the rendered text so it doesn't jump when
+        // editing starts/ends. draw(at:) puts the text's box (all lines, with
+        // descenders) at `pt` and above; NSTextView lays text out from its top
+        // edge, so the two tops are aligned. One spare line of room is left below.
+        let measured = makeTextAttrStr(ann.content.isEmpty ? " " : ann.content, font: font,
+                                       fontColor: ann.fontColor, outlineColor: ann.outlineColor,
+                                       outlineWeight: ann.outlineWeight, strokeOnly: false).size()
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+        let textHeight = max(measured.height, lineHeight)
+        let frameHeight = textHeight + lineHeight
+        let frameWidth  = max(120, ann.fontSize * 8, ceil(measured.width) + ann.fontSize * 2)
+        let tv = EscapableTextView(frame: CGRect(x: pt.x, y: pt.y + textHeight - frameHeight,
+                                                  width: frameWidth, height: frameHeight))
+        // No padding/inset, so glyphs land where draw(at:) puts them.
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.textContainerInset = .zero
         tv.onEscape = { [weak self] in self?.finalizeEditing() }
         tv.font = font
         tv.textColor = ann.fontColor
