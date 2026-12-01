@@ -1,5 +1,9 @@
 #!/usr/bin/env swift
-// Pure CoreGraphics rabbit icon generator. No AppKit / NSApp needed.
+// Pure CoreGraphics icon generator. No AppKit / NSApp needed.
+//
+// The icon: a canvas with a page in its lower-right corner, outlined by a
+// selection whose corner sits at the golden section (1/φ² ≈ 0.382) of the icon
+// body. Resources/logo.svg is the same design as a 1024 px SVG.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -15,114 +19,62 @@ func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor 
     CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [r, g, b, a])!
 }
 
-let bgColor     = rgb(0.35, 0.55, 0.95)
-let white       = rgb(1, 1, 1)
-let pink        = rgb(1.0, 0.72, 0.80)
-let darkGray    = rgb(0.15, 0.15, 0.15)
-let blush       = rgb(1.0, 0.60, 0.68, 0.55)
-let lightGray   = rgb(0.75, 0.75, 0.78)
+let canvasColor = rgb(0.569, 0.671, 0.949)   // #91ABF2
+let pageColor   = rgb(0.957, 0.937, 0.902)   // #F4EFE6
+let lineColor   = rgb(0.078, 0.090, 0.122)   // #14171F
 
-func drawRabbit(ctx: CGContext, size: CGFloat) {
-    let s = size
+// Geometry, as fractions of the 1024 pt canvas / of the icon body.
+let bodyInset:    CGFloat = 100.0 / 1024     // macOS icon grid: 824 pt body in 1024
+let cornerRadius: CGFloat = 185.4 / 824      // of the body
+let goldenCut:    CGFloat = 1 / pow((1 + sqrt(5)) / 2, 2)   // 0.381966…
+let lineWidth:    CGFloat = 0.021            // of the body
+let overshoot:    CGFloat = 0.20             // how far the lines run past the corner, of the body
+
+/// Draws the icon into `ctx` (top-left origin) at `size` × `size` pixels.
+func drawIcon(ctx: CGContext, size s: CGFloat) {
+    let inset = s * bodyInset
+    let body = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
+    let bw = body.width
+    let bodyPath = CGPath(roundedRect: body, cornerWidth: bw * cornerRadius,
+                          cornerHeight: bw * cornerRadius, transform: nil)
+
+    // Drop shadow under the body. Shadow offsets are in device space
+    // (y up), so a negative y moves it down.
     ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 14 / 1024), blur: s * 32 / 1024,
+                  color: rgb(0, 0, 0, 0.3))
+    ctx.setFillColor(canvasColor)
+    ctx.addPath(bodyPath); ctx.fillPath()
+    ctx.restoreGState()
 
-    // Background rounded rect
-    let bgPath = CGMutablePath()
-    let bgInset: CGFloat = s * 0.04
-    bgPath.addRoundedRect(in: CGRect(x: bgInset, y: bgInset, width: s - bgInset*2, height: s - bgInset*2),
-                          cornerWidth: s * 0.22, cornerHeight: s * 0.22)
-    ctx.setFillColor(bgColor)
-    ctx.addPath(bgPath); ctx.fillPath()
+    ctx.saveGState()
+    ctx.addPath(bodyPath); ctx.clip()
 
-    // Clip to background shape
-    ctx.addPath(bgPath); ctx.clip()
-
-    let cx = s * 0.5       // center x
-    let headY = s * 0.57   // center of head circle (shifted down to vertically center the figure)
-
-    // ── Ears ──────────────────────────────────────────────────────────
-    let earW: CGFloat = s * 0.14
-    let earH: CGFloat = s * 0.32
-    let earY: CGFloat = s * 0.15
-    let earLX = cx - s * 0.14
-    let earRX = cx + s * 0.14 - earW
-
-    func drawEar(x: CGFloat, outer: CGColor, inner: CGColor) {
-        // Outer white ear
-        let outerRect = CGRect(x: x, y: earY, width: earW, height: earH)
-        let op = CGMutablePath(); op.addRoundedRect(in: outerRect,
-            cornerWidth: earW * 0.5, cornerHeight: earW * 0.5)
-        ctx.setFillColor(outer); ctx.addPath(op); ctx.fillPath()
-        // Inner pink
-        let iw = earW * 0.55; let ih = earH * 0.65
-        let innerRect = CGRect(x: x + (earW - iw)*0.5, y: earY + earH * 0.12, width: iw, height: ih)
-        let ip = CGMutablePath(); ip.addRoundedRect(in: innerRect,
-            cornerWidth: iw * 0.5, cornerHeight: iw * 0.5)
-        ctx.setFillColor(inner); ctx.addPath(ip); ctx.fillPath()
-    }
-    drawEar(x: earLX, outer: white, inner: pink)
-    drawEar(x: earRX, outer: white, inner: pink)
-
-    // ── Head ──────────────────────────────────────────────────────────
-    let headR: CGFloat = s * 0.28
-    ctx.setFillColor(white)
-    ctx.fillEllipse(in: CGRect(x: cx - headR, y: headY - headR, width: headR*2, height: headR*2))
-
-    // ── Eyes ──────────────────────────────────────────────────────────
-    let eyeY  = headY - s * 0.03
-    let eyeR: CGFloat  = s * 0.046
-    let eyeLX = cx - s * 0.105
-    let eyeRX = cx + s * 0.105
-    for ex in [eyeLX, eyeRX] {
-        ctx.setFillColor(darkGray)
-        ctx.fillEllipse(in: CGRect(x: ex - eyeR, y: eyeY - eyeR, width: eyeR*2, height: eyeR*2))
-        // Shine
-        let sr = eyeR * 0.38
-        ctx.setFillColor(white)
-        ctx.fillEllipse(in: CGRect(x: ex + eyeR*0.25 - sr, y: eyeY - eyeR*0.25 - sr, width: sr*2, height: sr*2))
+    // Canvas, then the page from the golden cut to the bottom-right edge.
+    // Selection line width. At small sizes a true-to-scale line would be
+    // under a pixel wide, so it's thickened there and snapped to whole
+    // pixels (centred on a pixel for an odd width) so it stays crisp.
+    var lw = bw * lineWidth
+    var cut = body.minX + bw * goldenCut
+    if s <= 64 {
+        lw = max(1, (lw * 2.6).rounded())
+        cut = Int(lw) % 2 == 1 ? floor(cut) + 0.5 : cut.rounded()
     }
 
-    // ── Nose ──────────────────────────────────────────────────────────
-    let noseY = headY + s * 0.045
-    let noseR: CGFloat = s * 0.028
-    ctx.setFillColor(pink)
-    ctx.fillEllipse(in: CGRect(x: cx - noseR, y: noseY - noseR, width: noseR*2, height: noseR*2))
+    ctx.setFillColor(canvasColor)
+    ctx.fill(body)
+    ctx.setFillColor(pageColor)
+    ctx.fill(CGRect(x: cut, y: cut, width: body.maxX - cut, height: body.maxY - cut))
 
-    // ── Smile ─────────────────────────────────────────────────────────
-    let smileY = noseY + s * 0.03
-    let smileW: CGFloat = s * 0.10
-    let smile = CGMutablePath()
-    smile.move(to: CGPoint(x: cx - smileW, y: smileY))
-    smile.addCurve(to: CGPoint(x: cx + smileW, y: smileY),
-                   control1: CGPoint(x: cx - smileW * 0.4, y: smileY + s * 0.045),
-                   control2: CGPoint(x: cx + smileW * 0.4, y: smileY + s * 0.045))
-    ctx.setStrokeColor(darkGray)
-    ctx.setLineWidth(s * 0.025)
-    ctx.setLineCap(.round)
-    ctx.addPath(smile); ctx.strokePath()
-
-    // ── Blush ─────────────────────────────────────────────────────────
-    let blushW: CGFloat = s * 0.075; let blushH: CGFloat = s * 0.04
-    let blushY = eyeY + s * 0.055
-    ctx.setFillColor(blush)
-    ctx.fillEllipse(in: CGRect(x: cx - s*0.22 - blushW*0.5, y: blushY, width: blushW, height: blushH))
-    ctx.fillEllipse(in: CGRect(x: cx + s*0.22 - blushW*0.5, y: blushY, width: blushW, height: blushH))
-
-    // ── Whiskers ──────────────────────────────────────────────────────
-    ctx.setStrokeColor(lightGray)
-    ctx.setLineWidth(s * 0.012)
-    let wLen: CGFloat = s * 0.13
-    let wy = noseY + s * 0.002
-    for side: CGFloat in [-1, 1] {
-        let baseX = cx + side * (noseR + s * 0.01)
-        for angle: CGFloat in [-0.15, 0, 0.15] {
-            let dx = side * wLen * cos(angle)
-            let dy = wLen * sin(angle)
-            ctx.move(to: CGPoint(x: baseX, y: wy))
-            ctx.addLine(to: CGPoint(x: baseX + dx, y: wy + dy))
-            ctx.strokePath()
-        }
-    }
+    // Selection lines along the page's top and left edges, crossing at the
+    // corner and running on past it.
+    let over = bw * overshoot
+    ctx.setStrokeColor(lineColor)
+    ctx.setLineWidth(lw)
+    ctx.setLineCap(.butt)
+    ctx.move(to: CGPoint(x: cut - over, y: cut)); ctx.addLine(to: CGPoint(x: body.maxX, y: cut))
+    ctx.move(to: CGPoint(x: cut, y: cut - over)); ctx.addLine(to: CGPoint(x: cut, y: body.maxY))
+    ctx.strokePath()
 
     ctx.restoreGState()
 }
@@ -159,7 +111,7 @@ for (px, name) in sizes {
     // Flip to top-left origin
     ctx.translateBy(x: 0, y: CGFloat(px))
     ctx.scaleBy(x: 1, y: -1)
-    drawRabbit(ctx: ctx, size: CGFloat(px))
+    drawIcon(ctx: ctx, size: CGFloat(px))
     writePNG(ctx, size: px, name: name)
 }
 print("Icon set written to \(outDir)")
