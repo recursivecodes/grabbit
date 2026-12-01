@@ -114,12 +114,15 @@ Releases are signed with a Developer ID certificate, notarized by Apple, and pub
 **Each release**
 
 ```bash
-make release                 # next patch version, e.g. 0.4.0 → 0.4.1
+make version                 # show the next version and why
+make release                 # release it
 make release VERSION=0.5.0   # or a specific version
 make release-dry             # build, sign and notarize only: no upload, tag or push
 ```
 
-`make release` builds a universal (Apple Silicon + Intel) app, signs and notarizes it, uploads the zip, `latest.json`, `releases.json` and `index.html`, then tags the commit `vX.Y.Z` and pushes the branch and tag to `origin`. Release notes are the commit subjects since the previous tag. It needs a clean working tree on the `mine` branch.
+The version comes from the commit subjects since the last release tag on this branch: any `feat!:` (or `BREAKING CHANGE` in a body) bumps the major version, any `feat:` the minor version, and anything else the patch version. Release notes are grouped the same way (New, Improvements, Fixes); `chore:`, `build:`, `ci:`, `docs:`, `test:`, `refactor:` and `style:` commits are left out of them. The `upstream` remote is set to skip tags (`git config remote.upstream.tagOpt --no-tags`) so upstream's release tags never mix with ours.
+
+`make release` builds a universal (Apple Silicon + Intel) app, signs and notarizes it, uploads the zip, `latest.json`, `releases.json` and `index.html`, then tags the commit `vX.Y.Z` and pushes the branch and tag to `origin`. It needs a clean working tree on the `mine` branch.
 
 ---
 

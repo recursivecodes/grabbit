@@ -4,3 +4,4 @@ CHANGELOG.md
 /release.sh
 dist/
 release.local.env
+__pycache__/

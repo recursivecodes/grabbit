@@ -2,14 +2,15 @@
 #
 #   make              dev build for this Mac (build/Grabbit.app)
 #   make run          dev build, then open it
-#   make release      sign, notarize and publish the next patch version
+#   make release      sign, notarize and publish the next version (worked out from commits)
 #   make release VERSION=0.5.0
+#   make version      show the next version and why, without building
 #   make release-dry  everything except upload, tag and push
 #   make url          print the download page address
 #
 # One-time setup: make setup (see README → Releasing).
 
-.PHONY: build run universal release release-dry url infra infra-apply notary-setup setup clean help
+.PHONY: build run universal release release-dry version url infra infra-apply notary-setup setup clean help
 
 # Dev builds use the release signing identity when release.local.env has one,
 # so Screen Recording permission carries over between dev and release builds.
@@ -29,6 +30,9 @@ release:
 
 release-dry:
 	DRY_RUN=1 VERSION=$(VERSION) scripts/release.sh
+
+version:
+	@scripts/next_version.sh
 
 # Prints the download page address (to share with the team).
 url:
@@ -63,4 +67,4 @@ clean:
 	rm -rf build dist
 
 help:
-	@sed -n '1,10p' Makefile
+	@sed -n '1,11p' Makefile

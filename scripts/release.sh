@@ -33,17 +33,21 @@ xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
     || die "No notary credentials '$NOTARY_PROFILE'. Run: make notary-setup"
 aws sts get-caller-identity >/dev/null 2>&1 || die "Not signed in to AWS. Run: aws sso login --profile $AWS_PROFILE"
 
-LAST_TAG=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -1)
+# The last release on this branch (tags fetched from elsewhere don't count).
+LAST_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
 if [ -z "${VERSION:-}" ]; then
-    IFS=. read -r MA MI PA <<<"${LAST_TAG#v}"
-    VERSION="$MA.$MI.$((PA + 1))"
+    NEXT=$(scripts/next_version.sh) || die "Nothing new to release since ${LAST_TAG:-the start}."
+    VERSION=$(sed -n 1p <<<"$NEXT")
+    REASON=$(sed -n 2p <<<"$NEXT")
+else
+    REASON="set by VERSION"
 fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must look like 1.2.3 (got '$VERSION')."
 TAG="v$VERSION"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "Tag $TAG already exists."
 BUILD_NUMBER=$(git rev-list --count HEAD)
 BASE="https://$CF_DOMAIN/$PREFIX"
-echo "Releasing $TAG (build $BUILD_NUMBER); previous: ${LAST_TAG:-none}"
+echo "Releasing $VERSION ($REASON), build $BUILD_NUMBER"
 
 # ── Build + sign ─────────────────────────────────────────────────────────────
 step "Building (universal, signed with $SIGN_IDENTITY)"

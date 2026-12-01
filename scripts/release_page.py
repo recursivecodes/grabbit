@@ -24,7 +24,27 @@ p.add_argument("--out", required=True)
 a = p.parse_args()
 
 out = pathlib.Path(a.out)
-notes = [l.strip() for l in pathlib.Path(a.notes).read_text().splitlines() if l.strip()]
+import re
+
+# Commit subjects → team-facing notes, grouped. Internal changes are left out.
+GROUPS = {"feat": "New", "fix": "Fixes", "tweak": "Improvements", "perf": "Improvements"}
+HIDDEN = {"chore", "build", "ci", "docs", "test", "refactor", "style"}
+ORDER = ["New", "Improvements", "Fixes"]
+
+
+def group_notes(subjects):
+    out = {}
+    for line in subjects:
+        m = re.match(r"^(\w+)(\([^)]*\))?(!)?:\s*(.+)$", line)
+        kind, text = (m.group(1).lower(), m.group(4)) if m else ("", line)
+        if kind in HIDDEN:
+            continue
+        text = text[:1].upper() + text[1:]
+        out.setdefault(GROUPS.get(kind, "Improvements"), []).append(text)
+    return {g: out[g] for g in ORDER if g in out}
+
+
+notes = group_notes([l.strip() for l in pathlib.Path(a.notes).read_text().splitlines() if l.strip()])
 releases = json.loads(pathlib.Path(a.releases).read_text() or "[]")
 releases = [r for r in releases if r.get("version") != a.version]
 entry = {
@@ -48,10 +68,18 @@ logo = (ROOT / "Resources" / "logo.svg").read_text()
 logo = logo.replace('width="1024" height="1024"', 'width="96" height="96"')
 
 
-def note_items(items):
-    if not items:
-        return "<li>Maintenance release.</li>"
-    return "".join(f"<li>{html.escape(n)}</li>" for n in items)
+def note_items(notes):
+    """Notes as HTML: grouped ({"New": [...], ...}) or a plain list (older releases)."""
+    if isinstance(notes, list):
+        notes = {"": notes} if notes else {}
+    if not any(notes.values()):
+        return "<p class=\"meta\">Maintenance release.</p>"
+    parts = []
+    for group, items in notes.items():
+        if group:
+            parts.append(f"<h3>{html.escape(group)}</h3>")
+        parts.append("<ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in items) + "</ul>")
+    return "".join(parts)
 
 
 def mb(n):
@@ -62,7 +90,7 @@ older = "".join(
     f"""<details><summary><span class="v">{html.escape(r['version'])}</span>
 <span class="d">{html.escape(r['date'])}</span>
 <a href="{html.escape(r['url'])}">Download</a></summary>
-<ul>{note_items(r.get('notes', []))}</ul></details>"""
+<div class="notes">{note_items(r.get('notes', []))}</div></details>"""
     for r in releases[1:]
 )
 
@@ -105,7 +133,9 @@ summary {{ cursor:pointer; display:flex; gap:14px; align-items:baseline; }}
 summary .v {{ font-weight:600; min-width:4.5em; }}
 summary .d {{ color:var(--muted); font-size:13px; flex:1; font-variant-numeric:tabular-nums; }}
 summary a {{ color:var(--accent); font-size:13px; }}
-details ul {{ margin:8px 0 4px; color:var(--muted); font-size:14px; }}
+details .notes {{ margin:8px 0 4px; color:var(--muted); font-size:14px; }}
+.notes h3 {{ font-size:14px; margin:14px 0 6px; }}
+.notes h3:first-child {{ margin-top:0; }}
 </style>
 </head>
 <body>
@@ -124,7 +154,7 @@ details ul {{ margin:8px 0 4px; color:var(--muted); font-size:14px; }}
 
   <section class="card">
     <h2>What's new</h2>
-    <ul>{note_items(notes)}</ul>
+    <div class="notes">{note_items(notes)}</div>
   </section>
 
   <section class="card">
