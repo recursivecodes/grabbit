@@ -100,10 +100,47 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
 
     // MARK: - Status item
 
+    /// The app icon as a menu bar template image, its colours turned into
+    /// opacity: a faint canvas, the page at 45% and the selection lines solid,
+    /// crossing at the golden section and running on past the corner. macOS
+    /// tints it to suit light and dark menu bars.
+    private static func statusBarIcon() -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let body = NSRect(x: 1.5, y: 1.5, width: 15, height: 15)
+            let golden = 1 / pow((1 + sqrt(5)) / 2, 2)                      // 0.382
+            // A 1.5 pt line is 3 px on Retina: centring it on a quarter point
+            // keeps both of its edges on pixel boundaries.
+            let cut = floor((body.minX + body.width * golden) * 2) / 2 + 0.25
+            let over = body.width * 0.2
+            let page = NSRect(x: cut, y: cut, width: body.maxX - cut, height: body.maxY - cut)
+
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: body, xRadius: 4, yRadius: 4).addClip()
+            let canvas = NSBezierPath(rect: body)
+            canvas.append(NSBezierPath(rect: page))
+            canvas.windingRule = .evenOdd          // the body minus the page
+            NSColor.black.withAlphaComponent(0.12).setFill()
+            canvas.fill()
+            NSColor.black.withAlphaComponent(0.45).setFill()
+            page.fill()
+
+            let lines = NSBezierPath()
+            lines.move(to: NSPoint(x: cut - over, y: cut)); lines.line(to: NSPoint(x: body.maxX, y: cut))
+            lines.move(to: NSPoint(x: cut, y: cut - over)); lines.line(to: NSPoint(x: cut, y: body.maxY))
+            lines.lineWidth = 1.5
+            NSColor.black.setStroke()
+            lines.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = "Grabbit"
+        return img
+    }
+
     private func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "hare.fill",
-                                           accessibilityDescription: "Grabbit")
+        statusItem.button?.image = Self.statusBarIcon()
 
         let menu = NSMenu()
 
