@@ -204,6 +204,9 @@ class AnnotationOverlay: NSView {
     var onStepSelectionChanged:   ((StepBadge?) -> Void)?
     var onShapeSelectionChanged:  ((Shape?) -> Void)?
     var onBalloonSelectionChanged: ((Balloon?) -> Void)?
+    /// Fire when the user draws a new shape / balloon (for the recent styles).
+    var onShapeCreated:           ((Shape) -> Void)?
+    var onBalloonCreated:         ((Balloon) -> Void)?
     var onActivateTool:           ((AnnotationTool) -> Void)?
     var onSelectionChanged:       ((AnnotationTool) -> Void)?  // fires when a hit-test selects an annotation
     var imageProvider:            (() -> NSImage?)?
@@ -2169,6 +2172,7 @@ class AnnotationOverlay: NSView {
                                   fillColor: currentFillColor,
                                   cornerRadius: currentCornerRadius)
                 document?.addShape(shape)
+                onShapeCreated?(shape)
                 selectedShapeID = shape.id
             }
 
@@ -2340,6 +2344,7 @@ class AnnotationOverlay: NSView {
             b.zOrder = document?.nextZOrder() ?? 0
             if let tip = defaultTailTip(body: body, existing: []) { b.tails = [toNorm(tip)] }
             document?.addBalloon(b)
+            onBalloonCreated?(b)
             selectedBalloonID = b.id
             beginEditingBalloon(b)
 
@@ -2806,6 +2811,19 @@ class AnnotationOverlay: NSView {
         guard let id = selectedShapeID else { return }
         document?.updateShape(id: id, shapeType: shapeType, borderWeight: borderWeight,
                                borderColor: borderColor, fillColor: fillColor)
+    }
+
+    /// Every selected balloon, plus the one whose text is being edited.
+    var selectedBalloonIDs: Set<UUID> {
+        var ids = selectedAnnotationIDs.filter { id in balloons.contains { $0.id == id } }
+        if let e = editingBalloonID { ids.insert(e) }
+        return ids
+    }
+
+    /// Call after changing a balloon's style from outside, so the in-place
+    /// text editor follows the new font / shape.
+    func balloonStyleDidChange() {
+        if editingBalloonID != nil { layoutBalloonEditor() }
     }
 
     /// Update the selected (or currently edited) balloon's properties.

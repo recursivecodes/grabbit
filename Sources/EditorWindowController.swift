@@ -86,6 +86,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var stepTextColorWell:           NSColorWell!
     private var stepNumberField:             NSTextField!
     private var balloonShapePicker:          NSSegmentedControl!
+    private var shapeStylesPanel:   StyleSwatchPanel!
+    private var balloonStylesPanel: StyleSwatchPanel!
+    /// The selected shape / balloon and its style when it was selected, so a
+    /// restyle can be noted as a recently used style once it's deselected.
+    private var shapeStyleAtSelect:   (id: UUID, style: ShapeStyle)?
+    private var balloonStyleAtSelect: (id: UUID, style: BalloonStyle)?
     private var balloonFontPopup:            NSPopUpButton!
     private var balloonFontSizeSlider:       NSSlider!;  private var balloonFontSizeLabel:       NSTextField!
     private var balloonTextColorWell:        NSColorWell!
@@ -481,6 +487,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let balloonOpacitySliderLocal  = sld(10, 100, Double(doc.balloonOpacity * 100))
         let balloonOpacityLabelLocal   = vlbl(fmtPct(doc.balloonOpacity))
 
+        let shapeStylesPanelLocal   = StyleSwatchPanel()
+        shapeStylesPanelLocal.emptyText = "Shapes you draw appear here."
+        let balloonStylesPanelLocal = StyleSwatchPanel()
+        balloonStylesPanelLocal.emptyText = "Balloons you draw appear here."
+
         let sb = TabbedEditorSidebar(
             arrowWeightSlider: awSlider, arrowWeightLabel: awLabel, arrowColorWell: acWell,
             textFontPopup: tfPopup,
@@ -512,7 +523,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             balloonBorderWeightSlider: balloonBorderSliderLocal, balloonBorderWeightLabel: balloonBorderLabelLocal,
             balloonBorderColorWell: balloonBorderColorWellLocal,
             balloonFillColorWell: balloonFillColorWellLocal,
-            balloonOpacitySlider: balloonOpacitySliderLocal, balloonOpacityLabel: balloonOpacityLabelLocal)
+            balloonOpacitySlider: balloonOpacitySliderLocal, balloonOpacityLabel: balloonOpacityLabelLocal,
+            shapeStylesPanel: shapeStylesPanelLocal, balloonStylesPanel: balloonStylesPanelLocal)
         sb.translatesAutoresizingMaskIntoConstraints = false
         sb.addEffectSection("BORDER", toggle: bToggle)
         sb.addEffectRow("Weight", bwSlider, bwLabel)
@@ -585,6 +597,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         balloonBorderColorWell = balloonBorderColorWellLocal
         balloonFillColorWell   = balloonFillColorWellLocal
         balloonOpacitySlider   = balloonOpacitySliderLocal; balloonOpacityLabel = balloonOpacityLabelLocal
+        shapeStylesPanel   = shapeStylesPanelLocal
+        balloonStylesPanel = balloonStylesPanelLocal
 
         super.init(window: win)
         EditorWindowController.shared = self
@@ -716,6 +730,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         // default type for new shapes again.
         annotationOverlay.onShapeSelectionChanged = { [weak self] shape in
             guard let self else { return }
+            if let prev = self.shapeStyleAtSelect, prev.id != shape?.id,
+               let now = self.grabbitDocument.shapes.first(where: { $0.id == prev.id }),
+               ShapeStyle(now) != prev.style {
+                StyleLibraries.shapes.record(ShapeStyle(now))
+            }
+            self.shapeStyleAtSelect = shape.map { ($0.id, ShapeStyle($0)) }
             let type = shape?.shapeType ?? self.grabbitDocument.shapeType
             self.shapeTypePicker.selectedSegment = shapeTypePickerOrder.firstIndex(of: type) ?? 0
         }
@@ -724,6 +744,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         // for new balloons again.
         annotationOverlay.onBalloonSelectionChanged = { [weak self] balloon in
             guard let self else { return }
+            if let prev = self.balloonStyleAtSelect, prev.id != balloon?.id,
+               let now = self.grabbitDocument.balloons.first(where: { $0.id == prev.id }),
+               BalloonStyle(now) != prev.style {
+                StyleLibraries.balloons.record(BalloonStyle(now))
+            }
+            self.balloonStyleAtSelect = balloon.map { ($0.id, BalloonStyle($0)) }
             let d = self.grabbitDocument
             self.syncBalloonControls(shapeType: balloon?.shapeType ?? d.balloonShapeType,
                                      fontName: balloon?.fontName ?? d.balloonFontName,
@@ -734,6 +760,23 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
                                      fillColor: balloon?.fillColor ?? d.balloonFillColor,
                                      opacity: balloon?.opacity ?? d.balloonOpacity)
         }
+
+        // Recent / pinned styles.
+        annotationOverlay.onShapeCreated   = { StyleLibraries.shapes.record(ShapeStyle($0)) }
+        annotationOverlay.onBalloonCreated = { StyleLibraries.balloons.record(BalloonStyle($0)) }
+        StyleLibraries.shapes.onChange   = { [weak self] in self?.reloadStylePanels() }
+        StyleLibraries.balloons.onChange = { [weak self] in self?.reloadStylePanels() }
+        shapeStylesPanel.onApply = { [weak self] i in
+            let lib = StyleLibraries.shapes
+            if lib.entries.indices.contains(i) { self?.applyShapeStyle(lib.entries[i].style) }
+        }
+        balloonStylesPanel.onApply = { [weak self] i in
+            let lib = StyleLibraries.balloons
+            if lib.entries.indices.contains(i) { self?.applyBalloonStyle(lib.entries[i].style) }
+        }
+        shapeStylesPanel.onTogglePin   = { StyleLibraries.shapes.togglePin(at: $0) }
+        balloonStylesPanel.onTogglePin = { StyleLibraries.balloons.togglePin(at: $0) }
+        reloadStylePanels()
 
         annotationOverlay.onStepSelectionChanged = { [weak self] badge in
             guard let self else { return }
@@ -1729,6 +1772,77 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.currentBalloonOpacity = grabbitDocument.balloonOpacity
         annotationOverlay.updateSelectedBalloon(opacity: grabbitDocument.balloonOpacity)
         grabbitDocument.savePrefs()
+    }
+
+    // MARK: - Recent styles
+
+    private func reloadStylePanels() {
+        shapeStylesPanel.items = StyleLibraries.shapes.entries.map { e in
+            .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
+        }
+        balloonStylesPanel.items = StyleLibraries.balloons.entries.map { e in
+            .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
+        }
+    }
+
+    /// Makes `s` the style for new shapes and applies it to the selected shapes.
+    private func applyShapeStyle(_ s: ShapeStyle) {
+        let d = grabbitDocument
+        d.shapeType         = s.shapeType.shapeType
+        d.shapeBorderWeight = CGFloat(s.borderWeight)
+        d.shapeBorderColor  = s.borderColor.nsColor
+        d.shapeFillColor    = s.fillColor.nsColor
+        d.savePrefs()
+        annotationOverlay.currentShapeType    = d.shapeType
+        annotationOverlay.currentBorderWeight = d.shapeBorderWeight
+        annotationOverlay.currentBorderColor  = d.shapeBorderColor
+        annotationOverlay.currentFillColor    = d.shapeFillColor
+        annotationOverlay.currentCornerRadius = CGFloat(s.cornerRadius)
+        shapeTypePicker.selectedSegment     = shapeTypePickerOrder.firstIndex(of: d.shapeType) ?? 0
+        shapeBorderWeightSlider.doubleValue = s.borderWeight
+        shapeBorderWeightLabel.stringValue  = fmt(d.shapeBorderWeight)
+        shapeBorderColorWell.color          = d.shapeBorderColor
+        shapeFillColorWell.color            = d.shapeFillColor
+
+        let ids = annotationOverlay.selectedAnnotationIDs
+        let targets = d.shapes.filter { ids.contains($0.id) }.map(\.id)
+        guard !targets.isEmpty else { return }
+        for id in targets {
+            d.updateShape(id: id, shapeType: d.shapeType, borderWeight: d.shapeBorderWeight,
+                          borderColor: d.shapeBorderColor, fillColor: d.shapeFillColor,
+                          cornerRadius: CGFloat(s.cornerRadius))
+        }
+        d.undoManager?.setActionName("Apply Style")
+    }
+
+    /// Makes `s` the style for new balloons and applies it to the selected balloons.
+    private func applyBalloonStyle(_ s: BalloonStyle) {
+        let d = grabbitDocument
+        d.balloonShapeType    = s.shapeType.shapeType
+        d.balloonFontName     = s.fontName
+        d.balloonFontSize     = CGFloat(s.fontSize)
+        d.balloonTextColor    = s.textColor.nsColor
+        d.balloonBorderWeight = CGFloat(s.borderWeight)
+        d.balloonBorderColor  = s.borderColor.nsColor
+        d.balloonFillColor    = s.fillColor.nsColor
+        d.balloonOpacity      = CGFloat(s.opacity)
+        d.savePrefs()
+        applyBalloonDefaults(from: d)
+        syncBalloonControls(shapeType: d.balloonShapeType, fontName: d.balloonFontName,
+                            fontSize: d.balloonFontSize, textColor: d.balloonTextColor,
+                            borderWeight: d.balloonBorderWeight, borderColor: d.balloonBorderColor,
+                            fillColor: d.balloonFillColor, opacity: d.balloonOpacity)
+
+        let targets = annotationOverlay.selectedBalloonIDs
+        guard !targets.isEmpty else { return }
+        for id in targets {
+            d.updateBalloon(id: id, shapeType: d.balloonShapeType, fontName: d.balloonFontName,
+                            fontSize: d.balloonFontSize, textColor: d.balloonTextColor,
+                            borderWeight: d.balloonBorderWeight, borderColor: d.balloonBorderColor,
+                            fillColor: d.balloonFillColor, opacity: d.balloonOpacity,
+                            actionName: "Apply Style")
+        }
+        annotationOverlay.balloonStyleDidChange()
     }
 
     /// Shows the given balloon settings in the sidebar controls.

@@ -49,7 +49,8 @@ class TabbedEditorSidebar: NSView {
         balloonBorderWeightSlider: NSSlider, balloonBorderWeightLabel: NSTextField,
         balloonBorderColorWell: NSColorWell,
         balloonFillColorWell: NSColorWell,
-        balloonOpacitySlider: NSSlider, balloonOpacityLabel: NSTextField
+        balloonOpacitySlider: NSSlider, balloonOpacityLabel: NSTextField,
+        shapeStylesPanel: NSView, balloonStylesPanel: NSView
     ) {
         tabControl = NSSegmentedControl(
             labels: ["Properties", "Effects"],
@@ -279,6 +280,14 @@ class TabbedEditorSidebar: NSView {
         propertiesStack.addArrangedSubview(shapeFillColorRow)
         shapePropViews.append(shapeFillColorRow)
 
+        for v in [makeSectionBox("RECENT STYLES"), shapeStylesPanel] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.isHidden = true
+            propertiesStack.addArrangedSubview(v)
+            shapePropViews.append(v)
+        }
+        shapeStylesPanel.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
+
         // ── Properties: blur tool section ────────────────────────────────────────
         let blurHeader = makeSectionBox("BLUR")
         blurHeader.isHidden = true
@@ -390,6 +399,8 @@ class TabbedEditorSidebar: NSView {
             makeSidebarRow("Border Color", balloonBorderColorWell),
             makeSidebarRow("Fill", balloonFillColorWell),
             makeSidebarRow("Opacity", balloonOpacitySlider, balloonOpacityLabel),
+            makeSectionBox("RECENT STYLES"),
+            balloonStylesPanel,
             balloonHelpBox,
         ]
         for row in balloonRows {
@@ -398,6 +409,8 @@ class TabbedEditorSidebar: NSView {
             balloonPropViews.append(row)
         }
         balloonHelpBox.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
+        balloonStylesPanel.translatesAutoresizingMaskIntoConstraints = false
+        balloonStylesPanel.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
 
         // Start showing Properties tab
         effectsScroll.isHidden = true
