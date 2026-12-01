@@ -294,6 +294,26 @@ extension GrabbitDocument {
         return full.cropping(to: crop)
     }
 
+    /// The base image (`currentImage`, no border) with `normRect` cleared to
+    /// transparent. `normRect` is relative to the displayed base like every
+    /// annotation rect, and is rounded outward exactly as `basePixels` does.
+    func baseImage(clearing normRect: CGRect) -> NSImage? {
+        let shown = displayedBaseImage
+        let bw = (borderEnabled && borderWeight > 0) ? borderWeight : 0
+        let w = Int(currentImage.size.width), h = Int(currentImage.size.height)
+        guard let cg = pixelExactCGImage(currentImage),
+              let ctx = makeBitmapContext(width: w, height: h) else { return nil }
+        let r = normRect.standardized
+        let clear = CGRect(x: r.minX * shown.size.width, y: r.minY * shown.size.height,
+                           width: r.width * shown.size.width, height: r.height * shown.size.height)
+            .integral
+            .offsetBy(dx: -bw, dy: -bw)
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.clear(clear)
+        guard let out = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: out, size: currentImage.size)
+    }
+
     /// Renders only `ids` (in z-order) onto a transparent canvas the size of the
     /// displayed base, then crops to the visible (non-transparent) pixels.
     /// Returns the cropped image and its normalized rect, or nil if nothing

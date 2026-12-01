@@ -174,7 +174,8 @@ class TabbedEditorSidebar: NSView {
             "⌘C  copy the area\n" +
             "⌘V  paste as a movable layer\n" +
             "⌘J  copy straight to a new layer\n" +
-            "Drag the area to copy it and move the copy\n\n" +
+            "Drag the area to copy it and move the copy\n" +
+            "⌘-drag the area to cut it out (leaves it transparent)\n\n" +
             "Right-click for:\n" +
             "Flatten Selected (⌘E) — merge selected into one layer\n" +
             "Flatten — bake selected into the screenshot\n" +

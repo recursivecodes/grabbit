@@ -274,7 +274,8 @@ class AnnotationOverlay: NSView {
         case movingImageLayerWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
         /// Dragging from inside the region selection. `image` is the copied
         /// pixels, taken once the pointer has actually moved (nil until then).
-        case liftingSelection(rect: CGRect, start: CGPoint, image: CGImage?)
+        /// With `cut` (⌘-drag), dropping also clears the area to transparent.
+        case liftingSelection(rect: CGRect, start: CGPoint, image: CGImage?, cut: Bool)
         case resizingImageLayer(id: UUID, corner: ResizeCorner, originalRect: CGRect)
         case newBalloon(start: CGPoint, current: CGPoint)
         case movingBalloonWhole(id: UUID, origRect: CGRect)
@@ -310,6 +311,13 @@ class AnnotationOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         struct DrawItem { let zOrder: Int; let draw: () -> Void }
         var items: [DrawItem] = []
+
+        // While cutting, show the area being lifted as already empty (under
+        // the annotations, which stay where they are).
+        if case .liftingSelection(let rect, _, _?, true) = dragState {
+            NSColor.underPageBackgroundColor.setFill()
+            normRectToView(rect).standardized.intersection(imageDisplayRect).fill()
+        }
 
         for arrow in arrows {
             let a = arrow
@@ -498,7 +506,7 @@ class AnnotationOverlay: NSView {
         // Region selection marquee (Select tool) — drawn above all annotations.
         if case .newSelection(let s, let c) = dragState {
             drawSelectionMarquee(CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized)
-        } else if case .liftingSelection(_, _, let img?) = dragState, let lr = liveDragRect {
+        } else if case .liftingSelection(_, _, let img?, _) = dragState, let lr = liveDragRect {
             // The lifted copy follows the pointer until it's dropped.
             drawImageLayer(ImageLayer(rect: .zero, image: img), viewRect: lr.standardized, selected: true)
         } else if let sel = selectionRect {
@@ -1020,7 +1028,18 @@ class AnnotationOverlay: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
+        updateCursor(at: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Pressing / releasing ⌘ over the region selection swaps hand ↔ scissors.
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        guard case .none = dragState, let win = window else { return }
+        let loc = convert(win.mouseLocationOutsideOfEventStream, from: nil)
+        if bounds.contains(loc) { updateCursor(at: loc) }
+    }
+
+    private func updateCursor(at loc: CGPoint) {
         if let cursor = resizeCursor(at: loc) {
             cursor.set()
         } else {
@@ -1039,7 +1058,10 @@ class AnnotationOverlay: NSView {
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
         if hitBalloonTailHandle(at: pt) != nil { return .pointingHand }
         // Inside the region selection: it can be dragged to copy it.
-        if let sel = selectionRect, normRectToView(sel).standardized.contains(pt) { return .openHand }
+        // Inside the region selection: drag to copy it, ⌘-drag to cut it.
+        if let sel = selectionRect, normRectToView(sel).standardized.contains(pt) {
+            return NSEvent.modifierFlags.contains(.command) ? Self.scissorsCursor : .openHand
+        }
         // Collect all rect-based annotations that have a selected state.
         var rects: [(CGRect, UUID)] = []
         if let id = selectedShapeID,
@@ -1119,6 +1141,30 @@ class AnnotationOverlay: NSView {
         if let c = loadSystemCursor("resizenorthwestsoutheast") { return c }
         return .resizeLeftRight
     }
+    /// Scissors (SF Symbol, black with a white halo so it shows on any image).
+    private static let scissorsCursor: NSCursor = {
+        let size = NSSize(width: 24, height: 24)
+        guard let symbol = NSImage(systemSymbolName: "scissors", accessibilityDescription: "Cut")?
+                .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)) else { return .crosshair }
+        func tinted(_ color: NSColor) -> NSImage {
+            NSImage(size: symbol.size, flipped: false) { r in
+                symbol.draw(in: r); color.set(); r.fill(using: .sourceAtop); return true
+            }
+        }
+        let black = tinted(.black), white = tinted(.white)
+        let image = NSImage(size: size, flipped: false) { bounds in
+            let s = symbol.size
+            let r = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2,
+                           width: s.width, height: s.height)
+            for dx in [-1, 0, 1] { for dy in [-1, 0, 1] where dx != 0 || dy != 0 {
+                white.draw(in: r.offsetBy(dx: CGFloat(dx), dy: CGFloat(dy)))
+            } }
+            black.draw(in: r)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: 12, y: 12))
+    }()
+
     private func loadSystemCursor(_ name: String) -> NSCursor? {
         let url = URL(fileURLWithPath:
             "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/" +
@@ -1605,6 +1651,15 @@ class AnnotationOverlay: NSView {
         let imgRect = imageDisplayRect
         let mods = event.modifierFlags
 
+        // ── ⌘-press inside the region selection: dragging cuts it out (see below).
+        //    Checked before ⌘-click multi-selection, which would otherwise win. ──
+        if editingID == nil, editingBalloonID == nil, mods.contains(.command), let sel = selectionRect,
+           normRectToView(sel).standardized.contains(loc) {
+            dragState = .liftingSelection(rect: sel, start: loc, image: nil, cut: true)
+            Self.scissorsCursor.set()
+            return
+        }
+
         // ── ⇧/⌘-click on an annotation toggles it in the multi-selection. ────────
         if editingID == nil, mods.contains(.shift) || mods.contains(.command),
            let id = hitAnnotation(at: loc) {
@@ -1628,7 +1683,7 @@ class AnnotationOverlay: NSView {
         //    leaves the selection as it is. ──────────────────────────────────────
         if editingID == nil, let sel = selectionRect,
            normRectToView(sel).standardized.contains(loc) {
-            dragState = .liftingSelection(rect: sel, start: loc, image: nil)
+            dragState = .liftingSelection(rect: sel, start: loc, image: nil, cut: false)
             return
         }
 
@@ -1935,17 +1990,17 @@ class AnnotationOverlay: NSView {
             let orig = viewRect(for: origRect)
             liveDragRect = orig.offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
 
-        case .liftingSelection(let rect, let start, var image):
+        case .liftingSelection(let rect, let start, var image, let cut):
             if image == nil {
                 // Ignore tiny jitters so a click doesn't create a copy.
                 guard hypot(loc.x - start.x, loc.y - start.y) >= 3 else { break }
                 image = document?.basePixels(in: rect)
                 guard image != nil else { dragState = .none; break }
-                NSCursor.closedHand.set()
+                (cut ? Self.scissorsCursor : NSCursor.closedHand).set()
             }
             // Not clamped, like moving a layer.
             liveDragRect = viewRect(for: rect).offsetBy(dx: loc.x - start.x, dy: loc.y - start.y)
-            dragState = .liftingSelection(rect: rect, start: start, image: image)
+            dragState = .liftingSelection(rect: rect, start: start, image: image, cut: cut)
 
         case .newBalloon(let start, _):
             var end = clamped
@@ -2226,13 +2281,15 @@ class AnnotationOverlay: NSView {
                 document?.updateImageLayer(id: id, rect: viewRectToNorm(lr.standardized))
             }
 
-        case .liftingSelection(_, _, let image):
-            // Drop the copy as a new layer where it was released (one undo step).
+        case .liftingSelection(let rect, _, let image, let cut):
+            // Drop the copy as a new layer where it was released (one undo step;
+            // a cut also clears the source area in the same step).
             // A click without a drag leaves the selection untouched.
             if let image, let lr = liveDragRect {
                 let layer = ImageLayer(zOrder: document?.nextZOrder() ?? 0,
                                        rect: viewRectToNorm(lr.standardized), image: image)
-                document?.addImageLayer(layer)
+                if cut { document?.cutRegion(rect, toLayer: layer) }
+                else   { document?.addImageLayer(layer) }
                 clearAllSelections()          // also drops the marquee
                 selectedImageLayerID = layer.id
                 notifySelection(.select)

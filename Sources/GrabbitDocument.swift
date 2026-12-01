@@ -877,6 +877,18 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    /// "Cut": clears `normRect` of the base image to transparent and adds the
+    /// lifted pixels as `layer`, as one undoable action.
+    func cutRegion(_ normRect: CGRect, toLayer layer: ImageLayer) {
+        guard let cleared = baseImage(clearing: normRect) else { addImageLayer(layer); return }
+        registerFullStateUndo("Cut Selection")
+        currentImage = cleared
+        imageLayers.append(layer)
+        updateChangeCount(.changeDone)
+        onImageChanged?()
+        onAnnotationsChanged?()
+    }
+
     /// Removes any mix of annotations / layers as one undoable action.
     func removeAnnotations(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
