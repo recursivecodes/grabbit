@@ -1502,33 +1502,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.applyResize(to: resized)
     }
 
+    /// `normRect` is relative to the image as shown, like the annotations,
+    /// which keep their place on the picture.
     private func applyCrop(normRect: CGRect) {
-        let img = grabbitDocument.currentImage
-        // Use actual CGImage pixel dimensions, not NSImage.size (which is in points
-        // and would be half the real pixel count on Retina displays).
-        guard let srcCG = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            deactivateCropTool(); return
-        }
-        let imgW = CGFloat(srcCG.width)
-        let imgH = CGFloat(srcCG.height)
-        let pixelRect = CGRect(
-            x: normRect.origin.x * imgW,
-            y: normRect.origin.y * imgH,
-            width: normRect.size.width  * imgW,
-            height: normRect.size.height * imgH).integral
-        guard pixelRect.width > 1, pixelRect.height > 1 else { deactivateCropTool(); return }
-
-        // Crop directly from the CGImage (CGImage origin is bottom-left).
-        let srcRect = CGRect(
-            x: pixelRect.minX,
-            y: imgH - pixelRect.maxY,
-            width: pixelRect.width,
-            height: pixelRect.height)
-        guard let croppedCG = srcCG.cropping(to: srcRect) else { deactivateCropTool(); return }
-        // Set NSImage.size = pixel dimensions so the pipeline treats size as pixels.
-        let cropped = NSImage(cgImage: croppedCG, size: pixelRect.size)
-
-        grabbitDocument.applyCrop(to: cropped)
+        grabbitDocument.setCanvas(shownRect: normRect, actionName: "Crop")
         deactivateCropTool()
     }
 

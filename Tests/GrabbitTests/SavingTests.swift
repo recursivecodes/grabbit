@@ -61,7 +61,7 @@ struct SavingTests {
 
     @Test func aCropRewritesTheBaseImageOnce() throws {
         let doc = makeDocument(width: 200, height: 100)
-        action(doc) { doc.applyCrop(to: nsImage(solidImage(width: 50, height: 40))) }
+        action(doc) { doc.setCanvas(baseRect: CGRect(x: 0, y: 0, width: 50, height: 40), actionName: "Crop") }
 
         let base = try #require(doc.takeSaveSnapshot()?.newBaseImage)
         #expect(base.width == 50 && base.height == 40)
@@ -72,7 +72,7 @@ struct SavingTests {
 
     @Test func undoingACropRewritesTheOriginal() throws {
         let doc = makeDocument(width: 200, height: 100)
-        action(doc) { doc.applyCrop(to: nsImage(solidImage(width: 50, height: 40))) }
+        action(doc) { doc.setCanvas(baseRect: CGRect(x: 0, y: 0, width: 50, height: 40), actionName: "Crop") }
         _ = doc.takeSaveSnapshot()
 
         doc.undoManager?.undo()

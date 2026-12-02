@@ -472,17 +472,46 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
-    // MARK: - Crop (undoable)
+    // MARK: - Canvas: crop and extend (undoable)
 
-    func applyCrop(to image: NSImage) {
-        let prev = currentImage
-        undoManager?.registerUndo(withTarget: self) { doc in
-            doc.applyCrop(to: prev)
-        }
-        undoManager?.setActionName("Crop")
+    /// Border width on each side of the shown image (0 when off). Annotation
+    /// coordinates are normalized to the image including it.
+    var shownBorder: CGFloat { (borderEnabled && borderWeight > 0) ? borderWeight : 0 }
+
+    /// Makes the canvas `baseRect`, in the current base image's units (origin
+    /// at its bottom-left). Where it reaches past the image the new area is
+    /// transparent; where it's inside, the image is cropped. Annotations stay
+    /// on the same spot of the picture. One undoable action.
+    func setCanvas(baseRect: CGRect, actionName: String = "Resize Canvas") {
+        let size = currentImage.size
+        let rect = baseRect.standardized
+        guard hasImage, rect.width >= 1, rect.height >= 1,
+              rect != CGRect(origin: .zero, size: size),
+              let image = canvasImage(rect) else { return }
+        let map = CanvasGeometry.Remap(baseSize: size, border: shownBorder, baseRect: rect)
+
+        registerFullStateUndo(actionName)
+        arrows = arrows.map { var v = $0; v.start = map.point(v.start); v.end = map.point(v.end); return v }
+        textAnnotations = textAnnotations.map { var v = $0; v.position = map.point(v.position); return v }
+        shapes      = shapes.map      { var v = $0; v.rect = map.rect(v.rect); return v }
+        blurRegions = blurRegions.map { var v = $0; v.rect = map.rect(v.rect); return v }
+        highlights  = highlights.map  { var v = $0; v.rect = map.rect(v.rect); return v }
+        spotlights  = spotlights.map  { var v = $0; v.rect = map.rect(v.rect); return v }
+        stepBadges  = stepBadges.map  { var v = $0; v.center = map.point(v.center); return v }
+        imageLayers = imageLayers.map { var v = $0; v.rect = map.rect(v.rect); return v }
+        balloons    = balloons.map    { var v = $0; v.rect = map.rect(v.rect); v.tails = v.tails.map(map.point); return v }
         currentImage = image
         updateChangeCount(.changeDone)
         onImageChanged?()
+        onAnnotationsChanged?()
+    }
+
+    /// The canvas given by where its shown edges go, normalized like the
+    /// annotations: what the crop tool and the canvas handles produce.
+    func setCanvas(shownRect: CGRect, actionName: String = "Resize Canvas") {
+        setCanvas(baseRect: CanvasGeometry.baseRect(forShown: shownRect, baseSize: currentImage.size,
+                                                     border: shownBorder, outward: false),
+                  actionName: actionName)
     }
 
     func applyResize(to image: NSImage) {

@@ -378,6 +378,23 @@ extension GrabbitDocument {
     }
 
     /// `image` as a CGImage of exactly image.size pixels (ignores DPI metadata).
+    /// The base image on a canvas of `rect` (in the base's units, origin at
+    /// its bottom-left): transparent where it reaches past the image, cropped
+    /// where it's inside. Keeps the image's own pixel density.
+    func canvasImage(_ rect: CGRect) -> NSImage? {
+        let size = currentImage.size
+        guard size.width > 0,
+              let cg = currentImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let k = CGFloat(cg.width) / size.width   // pixels per unit
+        let w = Int((rect.width * k).rounded()), h = Int((rect.height * k).rounded())
+        guard w > 0, h > 0, let ctx = makeBitmapContext(width: w, height: h) else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.draw(cg, in: CGRect(x: -rect.minX * k, y: -rect.minY * k,
+                                width: CGFloat(cg.width), height: CGFloat(cg.height)))
+        guard let out = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: out, size: rect.size)
+    }
+
     func pixelExactCGImage(_ image: NSImage) -> CGImage? {
         let w = Int(image.size.width), h = Int(image.size.height)
         guard w > 0, h > 0, let ctx = makeBitmapContext(width: w, height: h) else { return nil }
