@@ -51,6 +51,25 @@ enum BalloonGeometry {
     }
 
     /// True if `p` lies inside the body shape (used to drop a tail back onto it).
+    /// The body of a balloon drawn by dragging from what its tail points at
+    /// (`tip`) to `cursor`: a body of `size` centred on the cursor, pushed
+    /// further along the drag when needed so the tip stays at least `gap`
+    /// outside it (so there's always a tail to see). Nil for a drag too short
+    /// to be one, which counts as a click.
+    static func dragOutBody(tip: CGPoint, cursor: CGPoint, size: CGSize, gap: CGFloat = 16) -> CGRect? {
+        let dx = cursor.x - tip.x, dy = cursor.y - tip.y, dist = hypot(dx, dy)
+        guard dist >= 12 else { return nil }
+        let ux = dx / dist, uy = dy / dist
+        // How far the centre must be from the tip, along the drag, for the tip
+        // to be outside the body (grown by `gap`).
+        let hw = size.width / 2 + gap, hh = size.height / 2 + gap
+        let tx = abs(ux) > 1e-9 ? hw / abs(ux) : .greatestFiniteMagnitude
+        let ty = abs(uy) > 1e-9 ? hh / abs(uy) : .greatestFiniteMagnitude
+        let t = max(dist, min(tx, ty))
+        return CGRect(x: tip.x + ux * t - size.width / 2, y: tip.y + uy * t - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
     static func bodyContains(_ p: CGPoint, body r: CGRect, shapeType: ShapeType) -> Bool {
         let r = r.standardized
         guard r.width > 0, r.height > 0 else { return false }

@@ -301,6 +301,8 @@ class AnnotationOverlay: NSView {
         case resizingImageLayer(id: UUID, corner: ResizeCorner, originalRect: CGRect)
         case newBalloon(start: CGPoint, current: CGPoint)
         case movingBalloonWhole(id: UUID, origRect: CGRect)
+        /// Dragging the middle handle: the body moves, the tail tips stay put.
+        case movingBalloonBody(id: UUID, origRect: CGRect)
         case resizingBalloon(id: UUID, corner: ResizeCorner, originalRect: CGRect)
         /// Dragging a tail tip (`index`), or a new tail out of the + handle (nil).
         case draggingBalloonTail(id: UUID, index: Int?)
@@ -511,7 +513,7 @@ class AnnotationOverlay: NSView {
             let editing  = editingBalloonID == b.id
             items.append(DrawItem(zOrder: b.zOrder) {
                 BalloonGeometry.draw(b, body: body, tips: tips, scale: 1, drawText: !editing)
-                if selected { self.drawBalloonSelection(body: body, tips: tips) }
+                if selected { self.drawBalloonSelection(body: body, tips: tips, editing: editing) }
             })
         }
 
@@ -574,11 +576,9 @@ class AnnotationOverlay: NSView {
                               opacity: currentSpotlightOverlayOpacity,
                               shapeType: currentSpotlightShapeType, selected: false)
         }
-        if case .newBalloon(let s, let c) = dragState {
-            let rect = CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized
-            if rect.width > 2, rect.height > 2 {
-                BalloonGeometry.draw(newBalloonTemplate(rect: .zero), body: rect, tips: [], scale: 1)
-            }
+        if case .newBalloon(let s, let c) = dragState,
+           let body = BalloonGeometry.dragOutBody(tip: s, cursor: c, size: newBalloonSize) {
+            BalloonGeometry.draw(newBalloonTemplate(rect: .zero), body: body, tips: [s], scale: 1)
         }
         if case .newStep(let position) = dragState {
             let norm = toNorm(position)
@@ -743,7 +743,7 @@ class AnnotationOverlay: NSView {
         CGPoint(x: r.midX, y: r.minY)
     }
 
-    private func drawBalloonSelection(body r: CGRect, tips: [CGPoint]) {
+    private func drawBalloonSelection(body r: CGRect, tips: [CGPoint], editing: Bool) {
         let selPath = NSBezierPath(rect: r.insetBy(dx: -4 * ui, dy: -4 * ui))
         selPath.lineWidth = 1.5 * ui
         NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
@@ -756,6 +756,9 @@ class AnnotationOverlay: NSView {
             NSColor.white.setFill(); c.fill()
             NSColor.systemOrange.setStroke(); c.lineWidth = 2 * ui; c.stroke()
         }
+        // Middle handle: drag it to move the body while the tails keep pointing
+        // where they point. Not while typing, when it would sit on the text.
+        if !editing { drawBalloonMoveHandle(at: CGPoint(x: r.midX, y: r.midY)) }
         // "+" handle: drag it out to add a tail.
         let p = balloonAddTailHandlePoint(body: r)
         let plus = NSBezierPath(ovalIn: CGRect(x: p.x - 7 * ui, y: p.y - 7 * ui,
@@ -767,6 +770,33 @@ class AnnotationOverlay: NSView {
         cross.move(to: CGPoint(x: p.x, y: p.y - k)); cross.line(to: CGPoint(x: p.x, y: p.y + k))
         cross.lineWidth = 2 * ui; cross.lineCapStyle = .round
         NSColor.white.setStroke(); cross.stroke()
+    }
+
+    private func drawBalloonMoveHandle(at p: CGPoint) {
+        let r = 9 * ui
+        let circle = NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
+        NSColor.systemBlue.setFill(); circle.fill()
+        NSColor.white.setStroke(); circle.lineWidth = 1.5 * ui; circle.stroke()
+        let config = NSImage.SymbolConfiguration(pointSize: 9 * ui, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        if let img = NSImage(systemSymbolName: "arrow.up.and.down.and.arrow.left.and.right",
+                             accessibilityDescription: "Move balloon")?.withSymbolConfiguration(config) {
+            let s = img.size
+            img.draw(in: CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height))
+        }
+    }
+
+    /// The selected balloon (not being edited), if `pt` is on its middle move handle.
+    private func hitBalloonMoveHandle(at pt: CGPoint) -> Balloon? {
+        guard let id = selectedBalloonID, editingBalloonID != id,
+              let b = balloons.first(where: { $0.id == id }) else { return nil }
+        let body = viewRect(for: b.rect).standardized
+        return hypot(pt.x - body.midX, pt.y - body.midY) <= max(handleRadius, 9 * ui) ? b : nil
+    }
+
+    /// Size of a new balloon's body (view points) for the current font size.
+    private var newBalloonSize: CGSize {
+        CGSize(width: max(220, currentBalloonFontSize * 9), height: max(100, currentBalloonFontSize * 4))
     }
 
     /// A tail tip or the "+" handle of the selected balloon under `pt`.
@@ -1099,6 +1129,7 @@ class AnnotationOverlay: NSView {
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
         if hitBalloonTailHandle(at: pt) != nil { return .pointingHand }
+        if hitBalloonMoveHandle(at: pt) != nil { return .openHand }
         if let id = selectedArrowID, hitArrowTail(at: pt) == id || hitSelectedArrowHead(at: pt) != nil
             || hitSelectedArrowBend(at: pt) != nil {
             return .pointingHand
@@ -1365,6 +1396,15 @@ class AnnotationOverlay: NSView {
         if let (b, index) = hitBalloonTailHandle(at: loc) {
             dragState = .draggingBalloonTail(id: b.id, index: index)
             liveTailTip = loc
+            needsDisplay = true
+            return true
+        }
+        // Balloon middle handle: moves the body only. A double-click there
+        // still edits the text.
+        if clickCount < 2, let b = hitBalloonMoveHandle(at: loc) {
+            dragState = .movingBalloonBody(id: b.id, origRect: b.rect)
+            liveDragRect = viewRect(for: b.rect); dragAnchor = loc
+            NSCursor.closedHand.set()
             needsDisplay = true
             return true
         }
@@ -2083,15 +2123,9 @@ class AnnotationOverlay: NSView {
             dragState = .liftingSelection(rect: rect, start: start, image: image, cut: cut)
 
         case .newBalloon(let start, _):
-            var end = clamped
-            if shiftDown {
-                let side = min(abs(end.x - start.x), abs(end.y - start.y))
-                end.x = start.x + (end.x >= start.x ? side : -side)
-                end.y = start.y + (end.y >= start.y ? side : -side)
-            }
-            dragState = .newBalloon(start: start, current: end)
+            dragState = .newBalloon(start: start, current: clamped)
 
-        case .movingBalloonWhole(_, let origRect):
+        case .movingBalloonWhole(_, let origRect), .movingBalloonBody(_, let origRect):
             liveDragRect = viewRect(for: origRect).offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
 
         case .resizingBalloon(_, let corner, let originalRect):
@@ -2393,16 +2427,17 @@ class AnnotationOverlay: NSView {
             }
 
         case .newBalloon(let start, let current):
-            var body = CGRect(origin: start, size: CGSize(width: current.x - start.x,
-                                                          height: current.y - start.y)).standardized
-            if body.width < 12 || body.height < 12 {
-                // A click: a default-size balloon centred on it.
-                let w = max(140, currentBalloonFontSize * 6), h = max(64, currentBalloonFontSize * 2.6)
-                body = CGRect(x: start.x - w / 2, y: start.y - h / 2, width: w, height: h)
-            }
+            // Dragged: the tail points at where the drag started and the body
+            // goes where it ended. A click: a balloon centred on it, its tail
+            // in a free spot.
+            let size = newBalloonSize
+            let dragged = BalloonGeometry.dragOutBody(tip: start, cursor: current, size: size)
+            let body = dragged ?? CGRect(x: start.x - size.width / 2, y: start.y - size.height / 2,
+                                         width: size.width, height: size.height)
             var b = newBalloonTemplate(rect: viewRectToNorm(body))
             b.zOrder = document?.nextZOrder() ?? 0
-            if let tip = defaultTailTip(body: body, existing: []) { b.tails = [toNorm(tip)] }
+            if dragged != nil { b.tails = [toNorm(start)] }
+            else if let tip = defaultTailTip(body: body, existing: []) { b.tails = [toNorm(tip)] }
             document?.addBalloon(b)
             onBalloonCreated?(b)
             selectedBalloonID = b.id
@@ -2417,6 +2452,12 @@ class AnnotationOverlay: NSView {
                 document?.updateBalloon(id: id, rect: newRect,
                                         tails: b.tails.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
                                         actionName: "Move Balloon")
+            }
+
+        case .movingBalloonBody(let id, let origRect):
+            let orig = viewRect(for: origRect)
+            if let lr = liveDragRect, hypot(lr.minX - orig.minX, lr.minY - orig.minY) >= 0.5 {
+                document?.updateBalloon(id: id, rect: viewRectToNorm(lr), actionName: "Move Balloon")
             }
 
         case .resizingBalloon(let id, _, _):
@@ -2980,6 +3021,7 @@ fileprivate extension AnnotationOverlay.DragState {
     }
     func isMovingOrResizingBalloon(id: UUID) -> Bool {
         if case .movingBalloonWhole(let bid, _) = self { return bid == id }
+        if case .movingBalloonBody(let bid, _) = self { return bid == id }
         if case .resizingBalloon(let bid, _, _) = self { return bid == id }
         return false
     }
