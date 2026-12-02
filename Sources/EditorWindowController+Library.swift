@@ -38,7 +38,9 @@ extension EditorWindowController {
         }
     }
 
-    /// Adds a new capture (already saved to disk) to the left of the strip and switches to it.
+    /// Adds a new capture (already saved to disk) to the left of the strip and
+    /// switches to it, zoomed to fit (it's a new image, so the zoom you had on
+    /// the previous one means nothing here).
     func addLibraryEntry(document: GrabbitDocument,
                          libraryURL: URL?,
                          capturedAt: Date = Date()) {
@@ -53,17 +55,19 @@ extension EditorWindowController {
         if currentLibraryIndex >= 0 { currentLibraryIndex += 1 }
 
         addEntryToStrip(document: document, entry: entry, prepend: true)
-        switchToEntry(at: 0)
+        switchToEntry(at: 0, fit: true)
         scrollThumbStripToStart()
     }
 
     // MARK: - Switching
 
-    func switchToEntry(at index: Int) {
+    /// Shows the library image at `index`. Keeps the current zoom level unless
+    /// `fit` is set (or nothing was showing), in which case it zooms to fit.
+    func switchToEntry(at index: Int, fit: Bool = false) {
         guard index >= 0, index < libraryDocuments.count else { return }
 
         // Save magnification before stashing so we can restore it after the switch.
-        let savedMagnification: CGFloat? = currentLibraryIndex >= 0
+        let savedMagnification: CGFloat? = currentLibraryIndex >= 0 && !fit
             ? zoomScroll.magnification : nil
 
         if currentLibraryIndex >= 0, currentLibraryIndex != index {
@@ -117,7 +121,7 @@ extension EditorWindowController {
         refreshShadow()
         if incoming.hasImage { applyActiveState() } else { applyEmptyState() }
 
-        // Retain zoom level if switching from an existing entry; otherwise fit.
+        // Keep the zoom level when switching between existing entries; otherwise fit.
         hasAppliedInitialZoom = false
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
