@@ -514,6 +514,17 @@ class GrabbitDocument: NSDocument {
                   actionName: actionName)
     }
 
+    /// Grows the canvas to include `rect` (normalized) when it reaches past the
+    /// image, as when a selection is dropped over the edge. Not while undoing
+    /// or redoing: those restore a canvas that already fits.
+    private func growCanvas(toInclude rect: CGRect, actionName: String) {
+        guard !(undoManager?.isUndoing ?? false), !(undoManager?.isRedoing ?? false),
+              let shown = CanvasGeometry.shownRect(including: rect) else { return }
+        setCanvas(baseRect: CanvasGeometry.baseRect(forShown: shown, baseSize: currentImage.size,
+                                                    border: shownBorder, outward: true),
+                  actionName: actionName)
+    }
+
     func applyResize(to image: NSImage) {
         let prev       = currentImage
         let prevArrows = arrows
@@ -875,6 +886,7 @@ class GrabbitDocument: NSDocument {
         imageLayers.append(layer)
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: layer.rect, actionName: "Paste Layer")
     }
 
     func removeImageLayer(id: UUID) {
@@ -899,6 +911,7 @@ class GrabbitDocument: NSDocument {
         imageLayers[idx].rect = rect
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: rect, actionName: "Move Layer")
     }
 
     func addBalloon(_ balloon: Balloon) {
@@ -964,6 +977,7 @@ class GrabbitDocument: NSDocument {
         updateChangeCount(.changeDone)
         onImageChanged?()
         onAnnotationsChanged?()
+        growCanvas(toInclude: layer.rect, actionName: "Cut Selection")
     }
 
     /// The given annotations / layers as a clipboard snapshot.
@@ -1041,6 +1055,11 @@ class GrabbitDocument: NSDocument {
         }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        // Pasted image layers grow the canvas like a dropped selection.
+        let pastedLayers = c.layers.map { moved($0.rect) }
+        if let first = pastedLayers.first {
+            growCanvas(toInclude: pastedLayers.dropFirst().reduce(first) { $0.union($1) }, actionName: "Paste")
+        }
         return ids
     }
 

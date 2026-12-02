@@ -30,6 +30,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
   - Extract Text (OCR) — drag a region to extract text using Vision; results appear in a sheet that lets you copy the recognized text to the clipboard
 - **Image editing**
   - Crop — drag handles to define a crop region, then press Return to apply
+  - Canvas — drag the small square handles just outside the image to add transparent space (outward) or crop (inward); dropping a selection or layer past the edge grows the canvas to fit it
   - Resize — enter target dimensions in a dialog to resize the image
 - **Selection, copy & paste layers** — select an area of the screenshot and copy it, or paste it back as a movable, resizable image layer; ⇧/⌘-click to select several annotations and flatten them into one layer or into the screenshot
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
@@ -180,6 +181,8 @@ Click any annotation while no tool is active to select it — the correct tool a
 
 Crop and resize change the screenshot itself; saving writes that change back to the library image.
 
+**Canvas.** Eight small square handles sit just outside the image, at the corners and the middle of each edge. Drag one outward to add transparent space on that side, or inward to crop; the new size shows while you drag. Moving, dropping or pasting a selection or layer so it reaches past the edge grows the canvas to fit it. Either way, annotations stay where they were on the picture, and the change undoes in one step.
+
 ### Flattening
 
 Right-click (or use the **Edit** menu) to flatten or merge:
@@ -237,6 +240,8 @@ Sources/
   StyleLibrary.swift            — recent / pinned shape and balloon styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
   PastePlacement.swift          — where a pasted image lands
+  CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put
+  CanvasHandlesView.swift       — the eight canvas handles around the image
 
 Resources/
   Info.plist                    — bundle metadata

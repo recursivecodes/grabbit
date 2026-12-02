@@ -2,7 +2,7 @@ import AppKit
 import Testing
 @testable import GrabbitCore
 
-/// Changing the canvas: the image gets bigger or smaller, and
+/// Growing and cropping the canvas: the image gets bigger or smaller, and
 /// every annotation stays on the same spot of the picture.
 @MainActor
 @Suite("Canvas")
@@ -13,8 +13,71 @@ struct CanvasTests {
     private func close(_ a: CGRect, _ b: CGRect) -> Bool {
         close(a.origin, b.origin) && close(a.width, b.width) && close(a.height, b.height)
     }
+    private func layer(_ rect: CGRect) -> ImageLayer {
+        ImageLayer(rect: rect, image: solidImage(width: 40, height: 20, RGBA(0, 0, 0)))
+    }
     private func base(_ doc: GrabbitDocument) throws -> CGImage {
         try #require(doc.takeSaveSnapshot()?.newBaseImage)
+    }
+
+    @Test func droppingASelectionPastTheEdgeGrowsTheCanvas() throws {
+        let doc = makeDocument(width: 200, height: 100)
+        action(doc) { doc.addArrow(arrow(from: CGPoint(x: 0.1, y: 0.2), to: CGPoint(x: 0.6, y: 0.7))) }
+        action(doc) { doc.addImageLayer(layer(CGRect(x: 0.9, y: 0.4, width: 0.2, height: 0.2))) }
+
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 100))
+        #expect(close(doc.imageLayers[0].rect, CGRect(x: 180.0 / 220, y: 0.4, width: 40.0 / 220, height: 0.2)))
+        #expect(close(doc.arrows[0].start, CGPoint(x: 20.0 / 220, y: 0.2)), "the arrow stays put")
+
+        let img = try base(doc)
+        #expect(img.width == 220 && img.height == 100)
+        #expect(pixel(img, x: 10, y: 10) == Quadrants.topLeft, "the image keeps its place")
+        #expect(pixel(img, x: 210, y: 50).a == 0, "the new area is transparent")
+    }
+
+    @Test func movingASelectionUpAndLeftGrowsTheCanvasThatWay() throws {
+        let doc = makeDocument(width: 200, height: 100)
+        let l = layer(CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2))
+        action(doc) { doc.addImageLayer(l) }
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 100), "inside: no change")
+
+        // Past the left edge and the top.
+        action(doc) { doc.updateImageLayer(id: l.id, rect: CGRect(x: -0.1, y: 0.9, width: 0.2, height: 0.2)) }
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 110))
+        #expect(close(doc.imageLayers[0].rect, CGRect(x: 0, y: 90.0 / 110, width: 40.0 / 220, height: 20.0 / 110)))
+
+        let img = try base(doc)
+        #expect(pixel(img, x: 5, y: 5).a == 0)
+        #expect(pixel(img, x: 30, y: 20) == Quadrants.topLeft, "the image moved right and down by the growth")
+        #expect(pixel(img, x: 219, y: 109) == Quadrants.bottomRight)
+    }
+
+    @Test func pastingLayersPastTheEdgeGrowsTheCanvas() {
+        let doc = makeDocument(width: 200, height: 100)
+        var clip = AnnotationClipboard()
+        clip.layers = [layer(CGRect(x: 0.8, y: 0.1, width: 0.2, height: 0.2))]
+        action(doc) { doc.paste(clip, offset: CGVector(dx: 0.1, dy: 0)) }
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 100))
+    }
+
+    @Test func otherAnnotationsDontGrowTheCanvas() {
+        // Only selections (image layers) do; text near an edge mustn't.
+        let doc = makeDocument(width: 200, height: 100)
+        action(doc) { doc.addArrow(arrow(from: CGPoint(x: 0.5, y: 0.5), to: CGPoint(x: 1.2, y: 0.5))) }
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 100))
+    }
+
+    @Test func undoAndRedoOfAGrowingDrop() {
+        let doc = makeDocument(width: 200, height: 100)
+        action(doc) { doc.addImageLayer(layer(CGRect(x: 0.9, y: 0.4, width: 0.2, height: 0.2))) }
+
+        doc.undoManager?.undo()
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 100))
+        #expect(doc.imageLayers.isEmpty, "the drop and the growth undo together")
+
+        doc.undoManager?.redo()
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 100), "grown once, not twice")
+        #expect(close(doc.imageLayers[0].rect, CGRect(x: 180.0 / 220, y: 0.4, width: 40.0 / 220, height: 0.2)))
     }
 
     @Test func croppingKeepsAnnotationsOnThePicture() throws {

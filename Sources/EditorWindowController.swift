@@ -57,6 +57,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     /// the `source` document: other documents get the picture as a layer.
     private var lastItemsCopy: (items: AnnotationClipboard, changeCount: Int, pastes: Int, source: ObjectIdentifier)?
     var cropOverlay:              CropOverlayView!
+    /// Handles around the image for growing / cropping the canvas.
+    var canvasHandles:            CanvasHandlesView!
     private var placeholderLabel: NSTextField!
 
     private var borderWeightSlider:      NSSlider!;  private var borderWeightLabel:      NSTextField!
@@ -366,6 +368,19 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             zoomStack.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),
         ])
 
+        // Canvas handles: over the scroll view, unscaled, so they stay the
+        // same size at any zoom.
+        let handles = CanvasHandlesView()
+        handles.translatesAutoresizingMaskIntoConstraints = false
+        cv.addSubview(handles)
+        NSLayoutConstraint.activate([
+            handles.topAnchor.constraint(equalTo: zs.topAnchor),
+            handles.bottomAnchor.constraint(equalTo: zs.bottomAnchor),
+            handles.leadingAnchor.constraint(equalTo: zs.leadingAnchor),
+            handles.trailingAnchor.constraint(equalTo: zs.trailingAnchor),
+        ])
+        canvasHandles = handles
+
         let hc = tScroll.heightAnchor.constraint(equalToConstant: thumbStripH)
         hc.isActive = true
         thumbStripHeightConstraint = hc
@@ -673,6 +688,26 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         (zoomScroll as? ZoomableScrollView)?.onMagnificationChanged = { [weak self] in
             self?.updateZoomLabel()
         }
+
+        // Canvas handles follow the image as it scrolls, zooms and changes size.
+        canvasHandles.imageRectProvider = { [weak self] in
+            guard let self, self.grabbitDocument.hasImage, self.cropOverlay.isHidden,
+                  let iv = self.captureView, let img = iv.image else { return nil }
+            return self.canvasHandles.convert(Self.imageDisplayRect(for: img, in: iv), from: iv)
+        }
+        canvasHandles.imageSizeProvider = { [weak self] in self?.captureView.image?.size }
+        canvasHandles.onResize = { [weak self] shown in
+            self?.annotationOverlay.finalizeEditing()
+            self?.grabbitDocument.setCanvas(shownRect: shown)
+        }
+        zoomScroll.contentView.postsBoundsChangedNotifications = true
+        zoomScroll.documentView?.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(canvasMoved),
+            name: NSView.boundsDidChangeNotification, object: zoomScroll.contentView)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(canvasMoved),
+            name: NSView.frameDidChangeNotification, object: zoomScroll.documentView)
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(colorPanelChanged),
@@ -998,6 +1033,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             toolMode = .crop
             annotationOverlay.activeTool = .none
             cropOverlay.isHidden = false; cropOverlay.reset()
+            canvasHandles?.refresh()   // hidden while cropping
             window?.makeFirstResponder(cropOverlay)
         } else { deactivateCropTool() }
         sidebar.setToolMode(toolMode)
@@ -1039,6 +1075,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private func deactivateCropTool() {
         cropToolButton.state = .off
         cropOverlay.isHidden = true; cropOverlay.reset()
+        canvasHandles?.refresh()
         syncToolbarState(to: .none)
     }
 
@@ -1534,7 +1571,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     func updateZoomLabel() {
         zoomLabel.stringValue = "\(Int(round(zoomScroll.magnification * 100)))%"
         annotationOverlay.needsDisplay = true   // handles are sized for the zoom
+        canvasHandles?.refresh()
     }
+
+    @objc private func canvasMoved(_ note: Notification) { canvasHandles?.refresh() }
 
     /// Compute and apply a magnification that fits the image comfortably in the
     /// visible scroll area, capped at 1.0 so we never zoom in past 100%.
@@ -2046,6 +2086,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         cropToolButton.state = .off
         cropOverlay.isHidden = true
         cropOverlay.reset()
+        canvasHandles?.refresh()
     }
 
     // MARK: - Save / Copy
@@ -2144,6 +2185,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         captureView.image = nil
         annotationOverlay.isHidden = true
         cropOverlay.isHidden = true
+        canvasHandles?.refresh()
         placeholderLabel.font = NSFont.systemFont(ofSize: 16, weight: .regular)
         placeholderLabel.stringValue = "Use File › New from Clipboard to open an image"
         placeholderLabel.isHidden = false
@@ -2168,6 +2210,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         captureView.image = nil
         annotationOverlay.isHidden = true
         cropOverlay.isHidden = true
+        canvasHandles?.refresh()
         placeholderLabel.font = NSFont.systemFont(ofSize: 28, weight: .medium)
         placeholderLabel.stringValue = "\(count) images selected"
         placeholderLabel.isHidden = false
@@ -2187,6 +2230,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     func applyActiveState() {
         annotationOverlay.isHidden = false
+        canvasHandles?.refresh()
         placeholderLabel.isHidden  = true
         arrowToolButton.isEnabled     = true
         textToolButton.isEnabled      = true
