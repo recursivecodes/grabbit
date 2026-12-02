@@ -1,7 +1,7 @@
 # Grabbit build and release.
 #
 #   make              dev build for this Mac (build/Grabbit.app)
-#   make run          dev build, then open it
+#   make run          dev build, then open it (quitting a running Grabbit first)
 #   make test         run the tests (app logic + release scripts)
 #   make release      sign, notarize and publish the next version (worked out from commits)
 #   make release VERSION=0.5.0
@@ -20,7 +20,17 @@ LOCAL_ENV = if [ -f release.local.env ]; then set -a; . ./release.local.env; set
 build:
 	@$(LOCAL_ENV) bash build.sh
 
+# Quits a running Grabbit first (a normal quit, so it saves), or `open` would
+# just bring the old build to the front.
+APP_ID = com.agilezulu.grabbit
+
 run: build
+	@if pgrep -qx Grabbit; then \
+		echo "Quitting the running Grabbit…"; \
+		osascript -e 'if application id "$(APP_ID)" is running then tell application id "$(APP_ID)" to quit'; \
+		for i in $$(seq 50); do pgrep -qx Grabbit || break; sleep 0.1; done; \
+		if pgrep -qx Grabbit; then echo "Grabbit didn't quit; stopping it."; pkill -x Grabbit; sleep 0.5; fi; \
+	fi
 	open build/Grabbit.app
 
 # Tests: the app's logic (Swift Testing, via Package.swift) and the release
