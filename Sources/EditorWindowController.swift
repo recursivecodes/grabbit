@@ -72,6 +72,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var shadowToggle:            NSButton!
     private var arrowWeightSlider:       NSSlider!;  private var arrowWeightLabel:       NSTextField!
     private var arrowColorWell:          NSColorWell!
+    private var arrowStartPopup:         NSPopUpButton!
+    private var arrowLinePopup:          NSPopUpButton!
+    private var arrowEndPopup:           NSPopUpButton!
+    private var arrowStylesPanel:        StyleSwatchPanel!
+    private var arrowStyleAtSelect:      (id: UUID, style: ArrowStyle)?
     private var textFontPopup:           NSPopUpButton!
     private var textFontSizeSlider:      NSSlider!;  private var textFontSizeLabel:      NSTextField!
     private var textFontColorWell:       NSColorWell!
@@ -427,6 +432,22 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
         let awSlider = sld(1, 20, Double(doc.arrowWeight));      let awLabel = vlbl(fmt(doc.arrowWeight))
         let acWell   = well(doc.arrowColor)
+        // Style: start head | line | end head, each a pop-up of little pictures.
+        let asStart = Self.makeArrowStylePopup(ArrowHead.allCases.map {
+            (Self.arrowStyleIcon(startHead: $0, endHead: .none, lineStyle: .solid), "Start: \($0.name)") })
+        let asLine  = Self.makeArrowStylePopup(LineStyle.allCases.map {
+            (Self.arrowStyleIcon(startHead: .none, endHead: .none, lineStyle: $0), "Line: \($0.name)") })
+        let asEnd   = Self.makeArrowStylePopup(ArrowHead.allCases.map {
+            (Self.arrowStyleIcon(startHead: .none, endHead: $0, lineStyle: .solid), "End: \($0.name)") })
+        asStart.selectItem(at: ArrowHead.allCases.firstIndex(of: doc.arrowStartHead) ?? 0)
+        asLine.selectItem(at: LineStyle.allCases.firstIndex(of: doc.arrowLineStyle) ?? 0)
+        asEnd.selectItem(at: ArrowHead.allCases.firstIndex(of: doc.arrowEndHead) ?? 0)
+        let asControl = NSStackView(views: [asStart, asLine, asEnd])
+        asControl.orientation = .horizontal
+        asControl.distribution = .fillEqually
+        asControl.spacing = 4
+        let arrowStylesPanelLocal = StyleSwatchPanel()
+        arrowStylesPanelLocal.emptyText = "Arrows you draw appear here."
 
         let tfPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         tfPopup.controlSize = .small
@@ -514,6 +535,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
         let sb = TabbedEditorSidebar(
             arrowWeightSlider: awSlider, arrowWeightLabel: awLabel, arrowColorWell: acWell,
+            arrowStyleControl: asControl, arrowStylesPanel: arrowStylesPanelLocal,
             textFontPopup: tfPopup,
             textFontSizeSlider: tfSizeSlider, textFontSizeLabel: tfSizeLabel,
             textFontColorWell: tfColorWell,
@@ -588,6 +610,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shadowColorWell = scWell
         shadowOpacitySlider = soSlider;      shadowOpacityLabel = soLabel
         arrowWeightSlider = awSlider;        arrowWeightLabel = awLabel;   arrowColorWell = acWell
+        arrowStartPopup = asStart;  arrowLinePopup = asLine;  arrowEndPopup = asEnd
+        arrowStylesPanel = arrowStylesPanelLocal
         textFontPopup = tfPopup
         textFontSizeSlider = tfSizeSlider;   textFontSizeLabel = tfSizeLabel
         textFontColorWell = tfColorWell;     textOutlineColorWell = toColorWell
@@ -655,6 +679,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shadowBlurSlider.target    = self; shadowBlurSlider.action    = #selector(shadowBlurChanged(_:))
         shadowOpacitySlider.target = self; shadowOpacitySlider.action = #selector(shadowOpacityChanged(_:))
         arrowWeightSlider.target   = self; arrowWeightSlider.action   = #selector(arrowWeightChanged(_:))
+        for p in [arrowStartPopup!, arrowLinePopup!, arrowEndPopup!] {
+            p.target = self; p.action = #selector(arrowStyleChanged(_:))
+        }
         textFontPopup.target       = self; textFontPopup.action       = #selector(textFontChanged(_:))
         textFontSizeSlider.target  = self; textFontSizeSlider.action  = #selector(textFontSizeChanged(_:))
         textOutlineWeightSlider.target = self
@@ -720,6 +747,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.document            = document
         annotationOverlay.currentWeight       = document.arrowWeight
         annotationOverlay.currentColor        = document.arrowColor
+        annotationOverlay.currentStartHead    = document.arrowStartHead
+        annotationOverlay.currentEndHead      = document.arrowEndHead
+        annotationOverlay.currentLineStyle    = document.arrowLineStyle
         annotationOverlay.currentFontName     = document.textFontName
         annotationOverlay.currentFontSize     = document.textFontSize
         annotationOverlay.currentFontColor    = document.textFontColor
@@ -801,7 +831,33 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
                                      opacity: balloon?.opacity ?? d.balloonOpacity)
         }
 
+        // Selecting an arrow shows its settings; deselecting shows the defaults
+        // for new arrows again. A selected arrow whose style was changed is
+        // added to the recent styles when it's deselected.
+        annotationOverlay.onArrowSelectionChanged = { [weak self] arrow in
+            guard let self else { return }
+            if let prev = self.arrowStyleAtSelect, prev.id != arrow?.id,
+               let now = self.grabbitDocument.arrows.first(where: { $0.id == prev.id }),
+               ArrowStyle(now) != prev.style {
+                StyleLibraries.arrows.record(ArrowStyle(now))
+            }
+            self.arrowStyleAtSelect = arrow.map { ($0.id, ArrowStyle($0)) }
+            let d = self.grabbitDocument
+            self.syncArrowControls(ArrowStyle(weight: arrow?.weight ?? d.arrowWeight,
+                                              color: arrow?.color ?? d.arrowColor,
+                                              startHead: arrow?.startHead ?? d.arrowStartHead,
+                                              endHead: arrow?.endHead ?? d.arrowEndHead,
+                                              lineStyle: arrow?.lineStyle ?? d.arrowLineStyle))
+        }
+
         // Recent / pinned styles.
+        annotationOverlay.onArrowCreated   = { StyleLibraries.arrows.record(ArrowStyle($0)) }
+        StyleLibraries.arrows.onChange     = { [weak self] in self?.reloadStylePanels() }
+        arrowStylesPanel.onApply = { [weak self] i in
+            let lib = StyleLibraries.arrows
+            if lib.entries.indices.contains(i) { self?.applyArrowStyle(lib.entries[i].style) }
+        }
+        arrowStylesPanel.onTogglePin = { StyleLibraries.arrows.togglePin(at: $0) }
         annotationOverlay.onShapeCreated   = { StyleLibraries.shapes.record(ShapeStyle($0)) }
         annotationOverlay.onBalloonCreated = { StyleLibraries.balloons.record(BalloonStyle($0)) }
         StyleLibraries.shapes.onChange   = { [weak self] in self?.reloadStylePanels() }
@@ -1658,6 +1714,20 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.savePrefs()
     }
 
+    @objc private func arrowStyleChanged(_ popup: NSPopUpButton) {
+        let d = grabbitDocument
+        let heads = ArrowHead.allCases, lines = LineStyle.allCases
+        d.arrowStartHead = heads[max(0, arrowStartPopup.indexOfSelectedItem)]
+        d.arrowLineStyle = lines[max(0, arrowLinePopup.indexOfSelectedItem)]
+        d.arrowEndHead   = heads[max(0, arrowEndPopup.indexOfSelectedItem)]
+        annotationOverlay.currentStartHead = d.arrowStartHead
+        annotationOverlay.currentLineStyle = d.arrowLineStyle
+        annotationOverlay.currentEndHead   = d.arrowEndHead
+        annotationOverlay.updateSelected(startHead: d.arrowStartHead, endHead: d.arrowEndHead,
+                                         lineStyle: d.arrowLineStyle)
+        d.savePrefs()
+    }
+
     @objc private func textFontChanged(_ popup: NSPopUpButton) {
         let fonts = ["Helvetica-Bold", "Helvetica", "Arial-BoldMT", "ArialMT",
                      "Courier-Bold", "Courier", "TimesNewRomanPS-BoldMT",
@@ -1803,12 +1873,83 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     // MARK: - Recent styles
 
     private func reloadStylePanels() {
+        arrowStylesPanel.items = StyleLibraries.arrows.entries.map { e in
+            .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
+        }
         shapeStylesPanel.items = StyleLibraries.shapes.entries.map { e in
             .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
         }
         balloonStylesPanel.items = StyleLibraries.balloons.entries.map { e in
             .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
         }
+    }
+
+    /// Shows an arrow style in the sidebar's arrow controls.
+    private func syncArrowControls(_ s: ArrowStyle) {
+        arrowWeightSlider.doubleValue = s.weight
+        arrowWeightLabel.stringValue  = fmt(CGFloat(s.weight))
+        arrowColorWell.color          = s.color.nsColor
+        arrowStartPopup.selectItem(at: ArrowHead.allCases.firstIndex(of: s.startHead) ?? 0)
+        arrowLinePopup.selectItem(at: LineStyle.allCases.firstIndex(of: s.lineStyle) ?? 0)
+        arrowEndPopup.selectItem(at: ArrowHead.allCases.firstIndex(of: s.endHead) ?? 0)
+    }
+
+    /// Makes `s` the style for new arrows and applies it to the selected arrows.
+    private func applyArrowStyle(_ s: ArrowStyle) {
+        let d = grabbitDocument
+        d.arrowWeight    = CGFloat(s.weight)
+        d.arrowColor     = s.color.nsColor
+        d.arrowStartHead = s.startHead
+        d.arrowEndHead   = s.endHead
+        d.arrowLineStyle = s.lineStyle
+        d.savePrefs()
+        rewireArrowDefaults(from: d)
+        syncArrowControls(s)
+
+        let ids = annotationOverlay.selectedAnnotationIDs
+        let targets = d.arrows.filter { ids.contains($0.id) }.map(\.id)
+        guard !targets.isEmpty else { return }
+        for id in targets {
+            d.updateArrow(id: id, weight: d.arrowWeight, color: d.arrowColor, startHead: s.startHead,
+                          endHead: s.endHead, lineStyle: s.lineStyle)
+        }
+        d.undoManager?.setActionName("Apply Style")
+    }
+
+    private func rewireArrowDefaults(from d: GrabbitDocument) {
+        annotationOverlay.currentWeight    = d.arrowWeight
+        annotationOverlay.currentColor     = d.arrowColor
+        annotationOverlay.currentStartHead = d.arrowStartHead
+        annotationOverlay.currentEndHead   = d.arrowEndHead
+        annotationOverlay.currentLineStyle = d.arrowLineStyle
+    }
+
+    /// A pop-up of pictures (no titles), for the arrow style controls.
+    private static func makeArrowStylePopup(_ items: [(NSImage, String)]) -> NSPopUpButton {
+        let p = NSPopUpButton(frame: .zero, pullsDown: false)
+        p.controlSize = .small
+        p.imagePosition = .imageOnly
+        for (image, name) in items {
+            let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            item.image = image
+            item.toolTip = name
+            item.setAccessibilityLabel(name)
+            p.menu?.addItem(item)
+        }
+        return p
+    }
+
+    /// A small template picture of an arrow style, for the pop-ups.
+    static func arrowStyleIcon(startHead: ArrowHead, endHead: ArrowHead, lineStyle: LineStyle) -> NSImage {
+        let size = NSSize(width: 30, height: 14)
+        let image = NSImage(size: size, flipped: false) { b in
+            ArrowGeometry.draw(start: CGPoint(x: b.minX + 4, y: b.midY), end: CGPoint(x: b.maxX - 4, y: b.midY),
+                               bend: nil, startHead: startHead, endHead: endHead, lineStyle: lineStyle,
+                               weight: 1.5, color: .black, headLength: 6)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     /// Makes `s` the style for new shapes and applies it to the selected shapes.
@@ -1974,8 +2115,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     /// Resets all annotation overlay drawing state to match a document's settings.
     func rewireOverlayState(from doc: GrabbitDocument) {
-        annotationOverlay.currentWeight              = doc.arrowWeight
-        annotationOverlay.currentColor               = doc.arrowColor
+        rewireArrowDefaults(from: doc)
         annotationOverlay.currentFontName            = doc.textFontName
         annotationOverlay.currentFontSize            = doc.textFontSize
         annotationOverlay.currentFontColor           = doc.textFontColor
@@ -2014,9 +2154,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shadowOpacitySlider.doubleValue = Double(doc.shadowOpacity * 100)
         shadowOpacityLabel.stringValue  = fmtPct(doc.shadowOpacity)
 
-        arrowWeightSlider.doubleValue = Double(doc.arrowWeight)
-        arrowWeightLabel.stringValue  = fmt(doc.arrowWeight)
-        arrowColorWell.color          = doc.arrowColor
+        syncArrowControls(ArrowStyle(weight: doc.arrowWeight, color: doc.arrowColor,
+                                     startHead: doc.arrowStartHead, endHead: doc.arrowEndHead,
+                                     lineStyle: doc.arrowLineStyle))
 
         let fontList = ["Helvetica-Bold", "Helvetica", "Arial-BoldMT", "ArialMT",
                         "Courier-Bold", "Courier", "TimesNewRomanPS-BoldMT",

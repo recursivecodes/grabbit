@@ -22,6 +22,7 @@ class TabbedEditorSidebar: NSView {
 
     init(
         arrowWeightSlider: NSSlider, arrowWeightLabel: NSTextField, arrowColorWell: NSColorWell,
+        arrowStyleControl: NSView, arrowStylesPanel: NSView,
         textFontPopup: NSPopUpButton,
         textFontSizeSlider: NSSlider, textFontSizeLabel: NSTextField,
         textFontColorWell: NSColorWell,
@@ -217,6 +218,20 @@ class TabbedEditorSidebar: NSView {
         acRow.isHidden = true
         propertiesStack.addArrangedSubview(acRow)
         arrowPropViews.append(acRow)
+
+        // Start head | line | end head.
+        let asRow = makeSidebarRow("Style", arrowStyleControl)
+        asRow.isHidden = true
+        propertiesStack.addArrangedSubview(asRow)
+        arrowPropViews.append(asRow)
+
+        for v in [makeSectionBox("RECENT STYLES"), arrowStylesPanel] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.isHidden = true
+            propertiesStack.addArrangedSubview(v)
+            arrowPropViews.append(v)
+        }
+        arrowStylesPanel.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
 
         // ── Properties: text tool section ───────────────────────────────────────
         let textHeader = makeSectionBox("TEXT")

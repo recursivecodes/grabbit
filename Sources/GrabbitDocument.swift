@@ -75,6 +75,9 @@ class GrabbitDocument: NSDocument {
     // Current tool defaults (also persisted).
     var arrowWeight:       CGFloat
     var arrowColor:        NSColor
+    var arrowStartHead = ArrowHead(rawValue: loadString(Prefs.arrowStartHead, default: "")) ?? .none
+    var arrowEndHead   = ArrowHead(rawValue: loadString(Prefs.arrowEndHead,   default: "")) ?? .open
+    var arrowLineStyle = LineStyle(rawValue: loadString(Prefs.arrowLineStyle, default: "")) ?? .solid
     var textFontName:      String
     var textFontSize:      CGFloat
     var textFontColor:     NSColor
@@ -491,7 +494,8 @@ class GrabbitDocument: NSDocument {
         let map = CanvasGeometry.Remap(baseSize: size, border: shownBorder, baseRect: rect)
 
         registerFullStateUndo(actionName)
-        arrows = arrows.map { var v = $0; v.start = map.point(v.start); v.end = map.point(v.end); return v }
+        arrows = arrows.map { var v = $0
+            v.start = map.point(v.start); v.end = map.point(v.end); v.bend = v.bend.map(map.point); return v }
         textAnnotations = textAnnotations.map { var v = $0; v.position = map.point(v.position); return v }
         shapes      = shapes.map      { var v = $0; v.rect = map.rect(v.rect); return v }
         blurRegions = blurRegions.map { var v = $0; v.rect = map.rect(v.rect); return v }
@@ -612,19 +616,34 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    /// Changes any of an arrow's properties. `bend` is double-optional: leave
+    /// it out to keep the bend, pass a point to bend the arrow or nil (as a
+    /// `CGPoint?`) to straighten it.
     func updateArrow(id: UUID, start: CGPoint? = nil, end: CGPoint? = nil,
-                     weight: CGFloat? = nil, color: NSColor? = nil) {
+                     weight: CGFloat? = nil, color: NSColor? = nil, bend: CGPoint?? = nil,
+                     startHead: ArrowHead? = nil, endHead: ArrowHead? = nil,
+                     lineStyle: LineStyle? = nil) {
         guard let idx = arrows.firstIndex(where: { $0.id == id }) else { return }
+        var a = arrows[idx]
+        if let v = start     { a.start     = v }
+        if let v = end       { a.end       = v }
+        if let v = weight    { a.weight    = v }
+        if let v = color     { a.color     = v }
+        if let v = bend      { a.bend      = v }
+        if let v = startHead { a.startHead = v }
+        if let v = endHead   { a.endHead   = v }
+        if let v = lineStyle { a.lineStyle = v }
+        let name = start != nil || end != nil ? "Move Arrow" : bend != nil ? "Bend Arrow" : "Change Arrow"
+        replaceArrow(a, actionName: name)
+    }
+
+    /// Puts `arrow` in place of the arrow with its id, undoably.
+    private func replaceArrow(_ arrow: Arrow, actionName: String) {
+        guard let idx = arrows.firstIndex(where: { $0.id == arrow.id }) else { return }
         let prev = arrows[idx]
-        undoManager?.registerUndo(withTarget: self) { doc in
-            doc.updateArrow(id: id, start: prev.start, end: prev.end,
-                            weight: prev.weight, color: prev.color)
-        }
-        undoManager?.setActionName("Move Arrow")
-        if let v = start  { arrows[idx].start  = v }
-        if let v = end    { arrows[idx].end    = v }
-        if let v = weight { arrows[idx].weight = v }
-        if let v = color  { arrows[idx].color  = v }
+        undoManager?.registerUndo(withTarget: self) { doc in doc.replaceArrow(prev, actionName: actionName) }
+        undoManager?.setActionName(actionName)
+        arrows[idx] = arrow
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
     }
@@ -1025,7 +1044,7 @@ class GrabbitDocument: NSDocument {
         }
         for x in c.arrows {
             fresh(x.id) { id, z in var a = x; a.id = id; a.zOrder = z
-                a.start = moved(a.start); a.end = moved(a.end); arrows.append(a) }
+                a.start = moved(a.start); a.end = moved(a.end); a.bend = a.bend.map(moved); arrows.append(a) }
         }
         for x in c.texts {
             fresh(x.id) { id, z in var t = x; t.id = id; t.zOrder = z
@@ -1192,6 +1211,9 @@ class GrabbitDocument: NSDocument {
         UserDefaults.standard.set(shadowEnabled, forKey: Prefs.shadowEnabled)
         saveDouble(Double(arrowWeight),       key: Prefs.arrowWeight)
         saveColor(arrowColor,                 key: Prefs.arrowColor)
+        saveString(arrowStartHead.rawValue,   key: Prefs.arrowStartHead)
+        saveString(arrowEndHead.rawValue,     key: Prefs.arrowEndHead)
+        saveString(arrowLineStyle.rawValue,   key: Prefs.arrowLineStyle)
         saveString(textFontName,              key: Prefs.textFontName)
         saveDouble(Double(textFontSize),      key: Prefs.textFontSize)
         saveColor(textFontColor,              key: Prefs.textFontColor)

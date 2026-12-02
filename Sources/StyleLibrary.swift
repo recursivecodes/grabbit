@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - Styles
 //
-// The look of a shape / balloon, without its position or text. Recently used
+// The look of a shape / balloon / arrow, without its position or text. Recently used
 // styles (and pinned favourites) are kept app-wide in UserDefaults and shown
 // as swatches in the sidebar.
 
@@ -158,6 +158,46 @@ struct BalloonStyle: Codable, Equatable {
     }
 }
 
+struct ArrowStyle: Codable, Equatable {
+    var weight: Double
+    var color: CodableColor
+    var startHead: ArrowHead
+    var endHead: ArrowHead
+    var lineStyle: LineStyle
+
+    init(weight: CGFloat, color: NSColor, startHead: ArrowHead, endHead: ArrowHead, lineStyle: LineStyle) {
+        self.weight    = Double(weight)
+        self.color     = CodableColor(color)
+        self.startHead = startHead
+        self.endHead   = endHead
+        self.lineStyle = lineStyle
+    }
+
+    init(_ a: Arrow) {
+        self.init(weight: a.weight, color: a.color, startHead: a.startHead, endHead: a.endHead,
+                  lineStyle: a.lineStyle)
+    }
+
+    static func == (a: ArrowStyle, b: ArrowStyle) -> Bool {
+        sameNumber(a.weight, b.weight) && sameColor(a.color, b.color)
+            && a.startHead == b.startHead && a.endHead == b.endHead && a.lineStyle == b.lineStyle
+    }
+
+    var summary: String {
+        "\(startHead.name) · \(lineStyle.name) · \(endHead.name) · weight \(Int(weight.rounded()))"
+    }
+
+    func drawPreview(in r: CGRect) {
+        // A gently curved diagonal, lower left to upper right.
+        let s = CGPoint(x: r.minX + 7, y: r.maxY - 8)
+        let e = CGPoint(x: r.maxX - 7, y: r.minY + 8)
+        let bend = CGPoint(x: (s.x + e.x) / 2 - 3, y: (s.y + e.y) / 2 - 3)
+        ArrowGeometry.draw(start: s, end: e, bend: bend, startHead: startHead, endHead: endHead,
+                           lineStyle: lineStyle, weight: previewBorderWidth(weight),
+                           color: color.nsColor, headLength: 7)
+    }
+}
+
 // MARK: - StyleLibrary
 
 struct StyleEntry<S: Codable>: Codable {
@@ -231,6 +271,7 @@ final class StyleLibrary<S: Codable & Equatable> {
 enum StyleLibraries {
     static let shapes   = StyleLibrary<ShapeStyle>(key: Prefs.shapeStyles)
     static let balloons = StyleLibrary<BalloonStyle>(key: Prefs.balloonStyles)
+    static let arrows   = StyleLibrary<ArrowStyle>(key: Prefs.arrowStyles)
 }
 
 // MARK: - StyleSwatchPanel

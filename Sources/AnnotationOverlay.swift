@@ -93,6 +93,12 @@ struct Arrow {
     var end: CGPoint
     var weight: CGFloat
     var color: NSColor
+    var startHead: ArrowHead = .none
+    var endHead: ArrowHead = .open
+    var lineStyle: LineStyle = .solid
+    /// Where the line passes halfway along when it's bent into a curve
+    /// (normalized like `start`); nil for a straight arrow.
+    var bend: CGPoint? = nil
 }
 
 // MARK: - TextAnnotation
@@ -149,6 +155,9 @@ class AnnotationOverlay: NSView {
     // MARK: Current tool defaults (set by EditorWindowController from sidebar)
     var currentWeight:        CGFloat   = 2
     var currentColor:         NSColor   = .systemRed
+    var currentStartHead:     ArrowHead = .none
+    var currentEndHead:       ArrowHead = .open
+    var currentLineStyle:     LineStyle = .solid
     var currentFontName:      String    = "Helvetica-Bold"
     var currentFontSize:      CGFloat   = 24
     var currentFontColor:     NSColor   = .white
@@ -206,6 +215,8 @@ class AnnotationOverlay: NSView {
     var onBalloonSelectionChanged: ((Balloon?) -> Void)?
     /// Fire when the user draws a new shape / balloon (for the recent styles).
     var onShapeCreated:           ((Shape) -> Void)?
+    var onArrowCreated:           ((Arrow) -> Void)?
+    var onArrowSelectionChanged:  ((Arrow?) -> Void)?
     var onBalloonCreated:         ((Balloon) -> Void)?
     var onActivateTool:           ((AnnotationTool) -> Void)?
     var onSelectionChanged:       ((AnnotationTool) -> Void)?  // fires when a hit-test selects an annotation
@@ -214,7 +225,12 @@ class AnnotationOverlay: NSView {
     var onOCRRegionSelected:      ((CGRect) -> Void)?
 
     // MARK: Selection state (view-only, not model)
-    private var selectedArrowID: UUID?
+    private var selectedArrowID: UUID? {
+        didSet {
+            guard selectedArrowID != oldValue else { return }
+            onArrowSelectionChanged?(selectedArrowID.flatMap { id in arrows.first { $0.id == id } })
+        }
+    }
     private var selectedTextID:  UUID? {
         didSet {
             let ann = selectedTextID.flatMap { id in textAnnotations.first { $0.id == id } }
@@ -257,6 +273,8 @@ class AnnotationOverlay: NSView {
         case movingArrowWhole(id: UUID, origStart: CGPoint, origEnd: CGPoint, lastLoc: CGPoint)
         case movingArrowTail(id: UUID, origStart: CGPoint)
         case movingArrowHead(id: UUID)
+        /// Dragging the middle handle to bend the arrow.
+        case bendingArrow(id: UUID)
         case movingText(id: UUID, origPos: CGPoint, lastLoc: CGPoint)
         case newShape(start: CGPoint, current: CGPoint)
         case movingShapeWhole(id: UUID, origRect: CGRect, lastLoc: CGPoint)
@@ -292,6 +310,7 @@ class AnnotationOverlay: NSView {
     // Live drag scratch vars — updated each mouseDragged tick, committed at mouseUp.
     private var liveDragArrowStart: CGPoint?
     private var liveDragArrowEnd:   CGPoint?
+    private var liveDragArrowBend:  CGPoint?   // while dragging the middle handle
     private var liveDragRect:       CGRect?
     private var liveDragTextPos:    CGPoint?   // for text move preview
     private var liveCornerRadius:   CGFloat?   // for corner-radius drag preview
@@ -325,20 +344,18 @@ class AnnotationOverlay: NSView {
 
         for arrow in arrows {
             let a = arrow
-            let drawStart: CGPoint
-            let drawEnd:   CGPoint
-            if (dragState.isMovingArrow(id: a.id) || dragState.isMovingArrowTail(id: a.id)
-                || dragState.isMovingArrowHead(id: a.id)),
-               let ls = liveDragArrowStart, let le = liveDragArrowEnd {
-                drawStart = toView(ls); drawEnd = toView(le)
-            } else {
-                drawStart = toView(a.start); drawEnd = toView(a.end)
-            }
+            let (ns, ne) = liveEnds(of: a)
+            let drawStart = toView(ns), drawEnd = toView(ne)
+            let drawBend = liveBend(of: a).map(toView)
             items.append(DrawItem(zOrder: a.zOrder) {
-                self.renderArrow(from: drawStart, to: drawEnd, weight: a.weight, color: a.color)
+                ArrowGeometry.draw(start: drawStart, end: drawEnd, bend: drawBend,
+                                   startHead: a.startHead, endHead: a.endHead, lineStyle: a.lineStyle,
+                                   weight: a.weight, color: a.color)
                 if self.selectedArrowID == a.id {
                     self.drawArrowTailHandle(at: drawStart)
                     self.drawArrowTailHandle(at: drawEnd)    // the tip can be dragged too
+                    self.drawArrowBendHandle(at: ArrowGeometry.middle(start: drawStart, end: drawEnd,
+                                                                      bend: drawBend))
                 }
             })
         }
@@ -521,7 +538,9 @@ class AnnotationOverlay: NSView {
 
         // In-progress new annotations drawn on top.
         if case .newArrow(let s, let c) = dragState {
-            renderArrow(from: s, to: c, weight: currentWeight, color: currentColor)
+            ArrowGeometry.draw(start: s, end: c, bend: nil, startHead: currentStartHead,
+                               endHead: currentEndHead, lineStyle: currentLineStyle,
+                               weight: currentWeight, color: currentColor)
         }
         if case .newShape(let s, let c) = dragState {
             let rect = CGRect(origin: s, size: CGSize(width: c.x-s.x, height: c.y-s.y)).standardized
@@ -596,21 +615,36 @@ class AnnotationOverlay: NSView {
         }
     }
 
-    func renderArrow(from: CGPoint, to: CGPoint, weight: CGFloat, color: NSColor) {
-        guard hypot(to.x - from.x, to.y - from.y) > 3 else { return }
-        let body = NSBezierPath()
-        body.move(to: from); body.line(to: to)
-        body.lineWidth = weight; body.lineCapStyle = .round
-        color.setStroke(); body.stroke()
-        let angle = atan2(to.y - from.y, to.x - from.x)
-        let headLen = max(weight * 3.5, 12.0)
-        let head = NSBezierPath(); head.lineCapStyle = .round
-        for sign: CGFloat in [-.pi/6, .pi/6] {
-            head.move(to: to)
-            head.line(to: CGPoint(x: to.x - headLen * cos(angle+sign),
-                                  y: to.y - headLen * sin(angle+sign)))
+    /// An arrow's ends (normalized), following the pointer while they're dragged.
+    private func liveEnds(of a: Arrow) -> (CGPoint, CGPoint) {
+        if dragState.isMovingArrow(id: a.id) || dragState.isMovingArrowTail(id: a.id)
+            || dragState.isMovingArrowHead(id: a.id),
+           let ls = liveDragArrowStart, let le = liveDragArrowEnd {
+            return (ls, le)
         }
-        head.lineWidth = weight; color.setStroke(); head.stroke()
+        return (a.start, a.end)
+    }
+
+    /// An arrow's bend point (normalized): following the pointer while the
+    /// middle handle is dragged, and keeping the curve's shape while an end
+    /// or the whole arrow moves.
+    private func liveBend(of a: Arrow) -> CGPoint? {
+        if dragState.isBendingArrow(id: a.id) { return liveDragArrowBend }
+        guard let bend = a.bend else { return nil }
+        let (ls, le) = liveEnds(of: a)
+        guard ls != a.start || le != a.end else { return bend }
+        // In view space, where the image's x and y scales are the same.
+        return toNorm(ArrowGeometry.movedBend(toView(bend), from: toView(a.start), toView(a.end),
+                                              to: toView(ls), toView(le)))
+    }
+
+    /// The middle handle that bends an arrow: a small square, so it reads
+    /// differently from the round end handles.
+    private func drawArrowBendHandle(at point: CGPoint) {
+        let r: CGFloat = 5 * ui
+        let sq = NSBezierPath(rect: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
+        NSColor.systemBlue.setFill(); sq.fill()
+        NSColor.white.setStroke(); sq.lineWidth = 1.5 * ui; sq.stroke()
     }
 
     private func drawArrowTailHandle(at point: CGPoint) {
@@ -1065,7 +1099,8 @@ class AnnotationOverlay: NSView {
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
         if hitBalloonTailHandle(at: pt) != nil { return .pointingHand }
-        if let id = selectedArrowID, hitArrowTail(at: pt) == id || hitSelectedArrowHead(at: pt) != nil {
+        if let id = selectedArrowID, hitArrowTail(at: pt) == id || hitSelectedArrowHead(at: pt) != nil
+            || hitSelectedArrowBend(at: pt) != nil {
             return .pointingHand
         }
         // Inside the region selection: it can be dragged to copy it.
@@ -1255,21 +1290,23 @@ class AnnotationOverlay: NSView {
         return hypot(pt.x - tip.x, pt.y - tip.y) <= handleRadius ? a : nil
     }
 
+    /// The selected arrow, if `pt` is on its middle (bend) handle.
+    private func hitSelectedArrowBend(at pt: CGPoint) -> Arrow? {
+        guard let id = selectedArrowID, let a = arrows.first(where: { $0.id == id }) else { return nil }
+        let m = ArrowGeometry.middle(start: toView(a.start), end: toView(a.end), bend: a.bend.map(toView))
+        return hypot(pt.x - m.x, pt.y - m.y) <= handleRadius ? a : nil
+    }
+
+    /// Whether `pt` is on (or within a few points of) the arrow's line.
+    private func arrowLineHit(_ a: Arrow, at pt: CGPoint) -> Bool {
+        ArrowGeometry.distance(from: pt, start: toView(a.start), end: toView(a.end),
+                               bend: a.bend.map(toView)) <= max(a.weight / 2 + 4, 8)
+    }
+
     /// Returns the arrow whose body is within a few points of `pt`, or nil.
     /// Checks in descending z-order so the topmost arrow wins.
     private func hitArrowBody(at pt: CGPoint) -> UUID? {
-        for arrow in arrows.sorted(by: { $0.zOrder > $1.zOrder }) {
-            let s = toView(arrow.start), e = toView(arrow.end)
-            let len = hypot(e.x - s.x, e.y - s.y)
-            guard len > 0 else { continue }
-            let t = ((pt.x - s.x) * (e.x - s.x) + (pt.y - s.y) * (e.y - s.y)) / (len * len)
-            let tc = max(0, min(1, t))
-            let closest = CGPoint(x: s.x + tc * (e.x - s.x), y: s.y + tc * (e.y - s.y))
-            if hypot(pt.x - closest.x, pt.y - closest.y) <= max(arrow.weight / 2 + 4, 8) {
-                return arrow.id
-            }
-        }
-        return nil
+        arrows.sorted(by: { $0.zOrder > $1.zOrder }).first { arrowLineHit($0, at: pt) }?.id
     }
 
     /// Returns the corner being hit for a view-space rect, or nil.
@@ -1312,6 +1349,14 @@ class AnnotationOverlay: NSView {
             dragState = .movingArrowHead(id: arrow.id)
             liveDragArrowStart = arrow.start
             liveDragArrowEnd   = arrow.end
+            dragAnchor = loc
+            return true
+        }
+        // Arrow middle handle: bends the line (only on a selected arrow).
+        if let arrow = hitSelectedArrowBend(at: loc) {
+            dragState = .bendingArrow(id: arrow.id)
+            liveDragArrowBend = arrow.bend ?? toNorm(ArrowGeometry.middle(
+                start: toView(arrow.start), end: toView(arrow.end), bend: nil))
             dragAnchor = loc
             return true
         }
@@ -1367,13 +1412,7 @@ class AnnotationOverlay: NSView {
         for item in all {
             switch item {
             case .arrow(let arrow):
-                let s = toView(arrow.start), e = toView(arrow.end)
-                let len = hypot(e.x - s.x, e.y - s.y)
-                guard len > 0 else { continue }
-                let t = ((loc.x-s.x)*(e.x-s.x) + (loc.y-s.y)*(e.y-s.y)) / (len*len)
-                let tc = max(0, min(1, t))
-                let closest = CGPoint(x: s.x + tc*(e.x-s.x), y: s.y + tc*(e.y-s.y))
-                if hypot(loc.x-closest.x, loc.y-closest.y) <= max(arrow.weight/2+4, 8) {
+                if arrowLineHit(arrow, at: loc) {
                     clearAllSelections()
                     selectedArrowID = arrow.id
                     dragState = .movingArrowWhole(id: arrow.id, origStart: arrow.start,
@@ -1577,14 +1616,7 @@ class AnnotationOverlay: NSView {
         func consider(_ z: Int, _ id: UUID, _ hit: Bool) {
             if hit, best == nil || z > best!.z { best = (z, id) }
         }
-        for a in arrows {
-            let s = toView(a.start), e = toView(a.end)
-            let len = hypot(e.x - s.x, e.y - s.y)
-            guard len > 0 else { continue }
-            let t = max(0, min(1, ((loc.x-s.x)*(e.x-s.x) + (loc.y-s.y)*(e.y-s.y)) / (len*len)))
-            let c = CGPoint(x: s.x + t*(e.x-s.x), y: s.y + t*(e.y-s.y))
-            consider(a.zOrder, a.id, hypot(loc.x-c.x, loc.y-c.y) <= max(a.weight/2+4, 8))
-        }
+        for a in arrows { consider(a.zOrder, a.id, arrowLineHit(a, at: loc)) }
         for t in textAnnotations where t.id != editingID {
             consider(t.zOrder, t.id, textHitRect(t).contains(loc))
         }
@@ -1619,10 +1651,9 @@ class AnnotationOverlay: NSView {
     /// View-space bounding box of any annotation / layer, for selection outlines.
     private func viewBounds(of id: UUID) -> CGRect? {
         if let a = arrows.first(where: { $0.id == id }) {
-            let s = toView(a.start), e = toView(a.end)
             let pad = a.weight + 4
-            return CGRect(x: min(s.x, e.x), y: min(s.y, e.y),
-                          width: abs(e.x - s.x), height: abs(e.y - s.y)).insetBy(dx: -pad, dy: -pad)
+            return ArrowGeometry.bounds(start: toView(a.start), end: toView(a.end), bend: a.bend.map(toView))
+                .insetBy(dx: -pad, dy: -pad)
         }
         if let t = textAnnotations.first(where: { $0.id == id }) { return textHitRect(t) }
         if let b = balloons.first(where: { $0.id == id }) {
@@ -1886,6 +1917,9 @@ class AnnotationOverlay: NSView {
             }
             liveDragArrowEnd = toNorm(p)
 
+        case .bendingArrow:
+            liveDragArrowBend = toNorm(clamped)
+
         case .movingText(let id, let origPos, let lastLoc):
             let r = imageDisplayRect
             guard r.width > 0, r.height > 0 else { break }
@@ -2142,23 +2176,39 @@ class AnnotationOverlay: NSView {
             if hypot(e.x - s.x, e.y - s.y) > 0.005 {
                 let arrow = Arrow(id: UUID(), zOrder: document?.nextZOrder() ?? 0,
                                   start: s, end: e,
-                                  weight: currentWeight, color: currentColor)
+                                  weight: currentWeight, color: currentColor,
+                                  startHead: currentStartHead, endHead: currentEndHead,
+                                  lineStyle: currentLineStyle)
                 document?.addArrow(arrow)
                 selectedArrowID = arrow.id
+                onArrowCreated?(arrow)
             }
 
         case .movingArrowWhole(let id, let origStart, let origEnd, _):
             let r = imageDisplayRect
-            guard r.width > 0, r.height > 0 else { break }
-            let totalDX = (clamped.x - dragAnchor.x) / r.width
-            let totalDY = (clamped.y - dragAnchor.y) / r.height
+            guard r.width > 0, r.height > 0,
+                  let a = arrows.first(where: { $0.id == id }) else { break }
+            let dx = (clamped.x - dragAnchor.x) / r.width
+            let dy = (clamped.y - dragAnchor.y) / r.height
+            let bend = a.bend.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
             document?.updateArrow(id: id,
-                start: CGPoint(x: origStart.x + totalDX, y: origStart.y + totalDY),
-                end:   CGPoint(x: origEnd.x   + totalDX, y: origEnd.y   + totalDY))
+                start: CGPoint(x: origStart.x + dx, y: origStart.y + dy),
+                end:   CGPoint(x: origEnd.x   + dx, y: origEnd.y   + dy), bend: bend)
 
         case .movingArrowTail(let id, _), .movingArrowHead(let id):
-            if let ls = liveDragArrowStart, let le = liveDragArrowEnd {
-                document?.updateArrow(id: id, start: ls, end: le)
+            if let ls = liveDragArrowStart, let le = liveDragArrowEnd,
+               let a = arrows.first(where: { $0.id == id }) {
+                let bend = liveBend(of: a)   // still in the drag state, so it follows the ends
+                document?.updateArrow(id: id, start: ls, end: le, bend: bend)
+            }
+
+        case .bendingArrow(let id):
+            if let a = arrows.first(where: { $0.id == id }), let b = liveDragArrowBend {
+                // Dropped back on the straight line's middle: straighten it.
+                let s = toView(a.start), e = toView(a.end), m = toView(b)
+                let straight = hypot(m.x - (s.x + e.x) / 2, m.y - (s.y + e.y) / 2) < 6 * ui
+                let bend: CGPoint? = straight ? nil : b
+                if bend != a.bend { document?.updateArrow(id: id, bend: bend) }
             }
 
         case .movingText(let id, let origPos, _):
@@ -2403,6 +2453,7 @@ class AnnotationOverlay: NSView {
         liveTailTip = nil
         liveDragArrowStart = nil
         liveDragArrowEnd   = nil
+        liveDragArrowBend  = nil
         liveDragRect       = nil
         liveDragTextPos    = nil
         liveCornerRadius   = nil
@@ -2421,7 +2472,7 @@ class AnnotationOverlay: NSView {
         // Escape — deselect / cancel drag.
         if event.keyCode == 53 {
             dragState = .none
-            liveDragArrowStart = nil; liveDragArrowEnd = nil; liveDragRect = nil
+            liveDragArrowStart = nil; liveDragArrowEnd = nil; liveDragArrowBend = nil; liveDragRect = nil
             selectedArrowID = nil; selectedTextID = nil
             selectedShapeID = nil; selectedBlurID = nil; selectedHighlightID = nil
             selectedSpotlightID = nil; selectedStepID = nil
@@ -2799,11 +2850,16 @@ class AnnotationOverlay: NSView {
 
     // MARK: - updateSelected* (called by EditorWindowController sidebar actions)
 
-    /// Update the currently selected arrow's weight and/or color.
-    func updateSelected(weight: CGFloat? = nil, color: NSColor? = nil) {
+    /// Update the currently selected arrow's weight, color or style.
+    func updateSelected(weight: CGFloat? = nil, color: NSColor? = nil, startHead: ArrowHead? = nil,
+                        endHead: ArrowHead? = nil, lineStyle: LineStyle? = nil) {
         guard let id = selectedArrowID else { return }
-        document?.updateArrow(id: id, weight: weight, color: color)
+        document?.updateArrow(id: id, weight: weight, color: color,
+                              startHead: startHead, endHead: endHead, lineStyle: lineStyle)
     }
+
+    /// The selected arrow, if any.
+    var selectedArrow: Arrow? { selectedArrowID.flatMap { id in arrows.first { $0.id == id } } }
 
     /// Update the currently selected text annotation's properties.
     func updateSelectedText(fontName: String? = nil, fontSize: CGFloat? = nil,
@@ -2887,6 +2943,10 @@ fileprivate extension AnnotationOverlay.DragState {
     }
     func isMovingArrowHead(id: UUID) -> Bool {
         if case .movingArrowHead(let aid) = self { return aid == id }
+        return false
+    }
+    func isBendingArrow(id: UUID) -> Bool {
+        if case .bendingArrow(let aid) = self { return aid == id }
         return false
     }
     func isMovingArrowTail(id: UUID) -> Bool {

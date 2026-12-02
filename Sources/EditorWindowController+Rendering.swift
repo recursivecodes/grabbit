@@ -199,11 +199,11 @@ extension GrabbitDocument {
 
         for arrow in arrows {
             items.append(Item(z: arrow.zOrder) { size in
-                let s = CGPoint(x: arrow.start.x * size.width, y: arrow.start.y * size.height)
-                let e = CGPoint(x: arrow.end.x   * size.width, y: arrow.end.y   * size.height)
-                self.renderArrowIntoContext(from: s, to: e,
-                                            weight: arrow.weight * strokeScale(size),
-                                            color: arrow.color)
+                func px(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * size.width, y: p.y * size.height) }
+                ArrowGeometry.draw(start: px(arrow.start), end: px(arrow.end), bend: arrow.bend.map(px),
+                                   startHead: arrow.startHead, endHead: arrow.endHead,
+                                   lineStyle: arrow.lineStyle,
+                                   weight: arrow.weight * strokeScale(size), color: arrow.color)
             })
         }
 
@@ -459,22 +459,4 @@ extension GrabbitDocument {
                        size: NSSize(width: outW, height: outH))
     }
 
-    // MARK: - Arrow drawing helper (used by both rendering and overlay preview)
-
-    func renderArrowIntoContext(from: CGPoint, to: CGPoint, weight: CGFloat, color: NSColor) {
-        guard hypot(to.x - from.x, to.y - from.y) > 3 else { return }
-        let body = NSBezierPath()
-        body.move(to: from); body.line(to: to)
-        body.lineWidth = weight; body.lineCapStyle = .round
-        color.setStroke(); body.stroke()
-        let angle = atan2(to.y - from.y, to.x - from.x)
-        let headLen = max(weight * 3.5, 12.0)
-        let head = NSBezierPath(); head.lineCapStyle = .round
-        for sign: CGFloat in [-.pi/6, .pi/6] {
-            head.move(to: to)
-            head.line(to: CGPoint(x: to.x - headLen * cos(angle + sign),
-                                  y: to.y - headLen * sin(angle + sign)))
-        }
-        head.lineWidth = weight; color.setStroke(); head.stroke()
-    }
 }

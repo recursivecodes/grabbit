@@ -67,14 +67,24 @@ struct CodableArrow: Codable {
     let id: UUID; let zOrder: Int
     let start, end: CodablePoint
     let weight: Double; let color: CodableColor
+    // Optional so sidecars written before arrow styles and curves existed
+    // still decode, as plain straight arrows.
+    let startHead: ArrowHead?
+    let endHead: ArrowHead?
+    let lineStyle: LineStyle?
+    let bend: CodablePoint?
     init(_ a: Arrow) {
         id = a.id; zOrder = a.zOrder
         start = CodablePoint(a.start); end = CodablePoint(a.end)
         weight = Double(a.weight); color = CodableColor(a.color)
+        startHead = a.startHead; endHead = a.endHead; lineStyle = a.lineStyle
+        bend = a.bend.map(CodablePoint.init)
     }
     var arrow: Arrow {
         Arrow(id: id, zOrder: zOrder, start: start.cgPoint, end: end.cgPoint,
-              weight: CGFloat(weight), color: color.nsColor)
+              weight: CGFloat(weight), color: color.nsColor,
+              startHead: startHead ?? .none, endHead: endHead ?? .open,
+              lineStyle: lineStyle ?? .solid, bend: bend?.cgPoint)
     }
 }
 

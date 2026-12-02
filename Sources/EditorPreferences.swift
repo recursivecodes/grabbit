@@ -12,6 +12,9 @@ enum Prefs {
     static let shadowOpacity     = "grabbit.shadowOpacity"
     static let arrowWeight       = "grabbit.arrowWeight"
     static let arrowColor        = "grabbit.arrowColor"
+    static let arrowStartHead    = "grabbit.arrowStartHead"
+    static let arrowEndHead      = "grabbit.arrowEndHead"
+    static let arrowLineStyle    = "grabbit.arrowLineStyle"
     static let borderEnabled     = "grabbit.borderEnabled"
     static let shadowEnabled     = "grabbit.shadowEnabled"
     static let textFontName      = "grabbit.textFontName"
@@ -35,6 +38,7 @@ enum Prefs {
     static let balloonOpacity      = "grabbit.balloonOpacity"
     static let shapeStyles         = "grabbit.shapeStyles"     // recent + pinned (JSON)
     static let balloonStyles       = "grabbit.balloonStyles"
+    static let arrowStyles         = "grabbit.arrowStyles"
     static let libraryPath       = "grabbit.libraryPath"
     static let footerHeight      = "grabbit.footerHeight"
 }

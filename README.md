@@ -19,7 +19,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Region selection** — drag to select any area of the screen on a full-screen overlay
 - **File menu** — Open… (⌘O), New from Clipboard (⌘N), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
 - **Annotation tools**
-  - Arrows — click-drag to draw; drag the tail or tip handle to reposition either end; drag the body to move
+  - Arrows — click-drag to draw; drag the tail or tip handle to reposition either end; drag the square middle handle to bend the arrow into a curve; drag the body to move; choose the start head, line (solid, dotted, dashed, dash-dot) and end head; recent styles appear as swatches
   - Text — click to place, double-click to edit inline; configurable font, size, color, and outline
   - Balloon — speech / callout balloons (rectangle, rounded or round) with centred text and any number of draggable tails; configurable font, size, colour, border, fill and opacity; recently used styles one click away, with pinning
   - Shapes — rectangle, circle, rounded rectangle (adjustable corner radius) with configurable border and fill; recently used styles one click away, with pinning
@@ -162,7 +162,7 @@ Select a tool from the toolbar at the top of the editor:
 
 | Tool | How to use |
 |------|-----------|
-| **Arrow** | Click-drag to draw. On a selected arrow, drag the handle at the tail or the tip to reposition that end (hold ⇧ to keep it horizontal / vertical). Drag the body to move the whole arrow. |
+| **Arrow** | Click-drag to draw. On a selected arrow, drag the handle at the tail or the tip to reposition that end (hold ⇧ to keep it horizontal / vertical), and drag the square handle in the middle to bend the line into a curve (drop it back on the straight line's middle to straighten it). Drag the body to move the whole arrow. **Style** sets the start head, the line (solid, dotted, dashed, dash-dot) and the end head; heads can be none, arrow, filled arrow, dot or bar. Arrows you draw or restyle appear under **Recent styles**: click one to apply it, pin the ones you want to keep. |
 | **Text** | Click to place a text box. Double-click an existing label to edit it inline. Drag to reposition. |
 | **Balloon** | Click-drag to draw a balloon (or click for a default size) and type its text; double-click a balloon to edit the text again. A selected balloon shows a green **+** on its bottom edge: drag it out to add a tail. Drag a tail's orange tip to aim it, or drop it back onto the balloon to remove the tail (right-click → Add Tail also works). Choose the shape (rectangle, rounded, round), font, size, colour, border, border colour, fill and opacity in the sidebar. **Recent styles** works as for shapes. |
 | **Shape** | Click-drag to draw. Drag the corner handles to resize. Drag the body to move. On a selected rounded rectangle, drag the yellow diamond on the top edge to change the corner radius. Under **Recent styles** in the sidebar, the styles you've drawn with are one click away: click a swatch to use it for new shapes and apply it to the selected ones. Hover a swatch and click the pin on its corner to keep it; pinned styles stay at the top, and their pin turns into an × to unpin. |
@@ -240,6 +240,7 @@ Sources/
   StyleLibrary.swift            — recent / pinned shape and balloon styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
   PastePlacement.swift          — where a pasted image lands
+  ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put
   CanvasHandlesView.swift       — the eight canvas handles around the image
 
