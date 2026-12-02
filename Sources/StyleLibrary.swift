@@ -198,6 +198,59 @@ struct ArrowStyle: Codable, Equatable {
     }
 }
 
+struct FillStyle: Codable, Equatable {
+    var color: CodableColor
+    var tolerance: Double   // 0–1
+    var global: Bool
+
+    init(color: NSColor, tolerance: CGFloat, global: Bool) {
+        self.color     = CodableColor(color)
+        self.tolerance = Double(tolerance)
+        self.global    = global
+    }
+
+    static func == (a: FillStyle, b: FillStyle) -> Bool {
+        sameColor(a.color, b.color) && sameNumber(a.tolerance, b.tolerance) && a.global == b.global
+    }
+
+    var summary: String {
+        "tolerance \(Int((tolerance * 100).rounded()))%" + (global ? " · global" : "")
+    }
+
+    func drawPreview(in r: CGRect) {
+        // A swatch of the colour (on a checkerboard when it's see-through),
+        // with a small globe in the corner for a global fill.
+        let box = r.insetBy(dx: 7, dy: 7)
+        let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
+        if color.a < 1 {
+            NSGraphicsContext.saveGraphicsState()
+            path.addClip()
+            NSColor.white.setFill(); box.fill()
+            NSColor(white: 0.8, alpha: 1).setFill()
+            let s: CGFloat = 4
+            for row in 0...Int(box.height / s) {
+                for col in 0...Int(box.width / s) where (row + col) % 2 == 0 {
+                    CGRect(x: box.minX + CGFloat(col) * s, y: box.minY + CGFloat(row) * s, width: s, height: s).fill()
+                }
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        color.nsColor.setFill(); path.fill()
+        NSColor.labelColor.withAlphaComponent(0.25).setStroke()
+        path.lineWidth = 1; path.stroke()
+        if global, let img = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 8, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))) {
+            let d: CGFloat = 12
+            let c = CGRect(x: box.maxX - d + 3, y: box.maxY - d + 3, width: d, height: d)
+            NSColor.black.withAlphaComponent(0.55).setFill()
+            NSBezierPath(ovalIn: c).fill()
+            let s = img.size
+            img.draw(in: CGRect(x: c.midX - s.width / 2, y: c.midY - s.height / 2, width: s.width, height: s.height))
+        }
+    }
+}
+
 // MARK: - StyleLibrary
 
 struct StyleEntry<S: Codable>: Codable {
@@ -272,6 +325,7 @@ enum StyleLibraries {
     static let shapes   = StyleLibrary<ShapeStyle>(key: Prefs.shapeStyles)
     static let balloons = StyleLibrary<BalloonStyle>(key: Prefs.balloonStyles)
     static let arrows   = StyleLibrary<ArrowStyle>(key: Prefs.arrowStyles)
+    static let fills    = StyleLibrary<FillStyle>(key: Prefs.fillStyles)
 }
 
 // MARK: - StyleSwatchPanel

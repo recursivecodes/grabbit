@@ -37,6 +37,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var shapeToolButton:     NSButton!
     private var blurToolButton:      NSButton!
     private var highlightToolButton: NSButton!
+    private var fillToolButton:      NSButton!
     private var spotlightToolButton: NSButton!
     private var stepToolButton:      NSButton!
     private var balloonToolButton:   NSButton!
@@ -59,6 +60,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     var cropOverlay:              CropOverlayView!
     /// Handles around the image for growing / cropping the canvas.
     var canvasHandles:            CanvasHandlesView!
+    /// The Fill tool's magnifier, and where over the overlay it was last shown.
+    private var loupe:                LoupeView!
+    private var loupePoint:           CGPoint?
+    /// Whether the Fill tool shows the lens (Z switches it).
+    private var fillLensOn = UserDefaults.standard.bool(forKey: Prefs.fillLens)
     private var placeholderLabel: NSTextField!
 
     private var borderWeightSlider:      NSSlider!;  private var borderWeightLabel:      NSTextField!
@@ -88,6 +94,14 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var shapeFillColorWell:      NSColorWell!
     private var blurIntensitySlider:     NSSlider!;  private var blurIntensityLabel:     NSTextField!
     private var blurStylePopup:          NSPopUpButton!
+    private var fillColorWell:               NSColorWell!
+    private var fillToleranceSlider:         NSSlider!;  private var fillToleranceLabel:         NSTextField!
+    private var fillGlobalToggle:            NSButton!
+    private var fillStylesPanel:             StyleSwatchPanel!
+    /// Fill tool settings, app-wide (they don't belong to an image).
+    private var fillColor     = loadColor(Prefs.fillColor, default: .white)
+    private var fillTolerance = CGFloat(loadDouble(Prefs.fillTolerance, default: 0.1))
+    private var fillGlobal    = UserDefaults.standard.bool(forKey: Prefs.fillGlobal)
     private var highlightColorWell:          NSColorWell!
     private var highlightOpacitySlider:      NSSlider!;  private var highlightOpacityLabel:      NSTextField!
     private var spotlightShapePopup:         NSPopUpButton!
@@ -263,6 +277,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let ocrBtn        = makeToolButton("OCR",       symbol: "text.viewfinder")
         let selectBtn     = makeToolButton("Selection", symbol: "rectangle.dashed")
         let blurBtn       = makeToolButton("Blur",      symbol: "aqi.medium")
+        let fillBtn       = makeToolButton("Fill",      symbol: "drop.halffull")
         let highlightBtn  = makeToolButton("Highlight", symbol: "highlighter")
         let spotlightBtn  = makeToolButton("Spotlight", symbol: "flashlight.on.fill")
         let stepBtn       = makeToolButton("Step",      symbol: "1.circle")
@@ -272,6 +287,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         ocrBtn.toolTip        = "Drag a region to extract text (OCR)"
         selectBtn.toolTip     = "Click items to select them (⇧/⌘-click for several); drag empty space (or ⌥-drag anywhere) to select an area — ⌘C copies it, ⌘V pastes as a layer, ⌘J copies to a new layer; drag it to copy and move, ⌘-drag to cut it out"
         blurBtn.toolTip       = "Blur / pixelate a region"
+        fillBtn.toolTip       = "Fill an area of the picture with a colour (paint bucket)"
         highlightBtn.toolTip  = "Highlight a region"
         spotlightBtn.toolTip  = "Spotlight a region (dims surrounding area)"
         stepBtn.toolTip       = "Place numbered step badges (click to place, auto-numbered)"
@@ -279,7 +295,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
         // Buttons that don't fit move into a "»" menu at the end of the row.
         let toolsStack = OverflowToolbar(buttons: [
-            selectBtn, shapeBtn, balloonBtn, arrowBtn, textBtn, highlightBtn, stepBtn,
+            selectBtn, shapeBtn, balloonBtn, arrowBtn, textBtn, fillBtn, highlightBtn, stepBtn,
             spotlightBtn, ocrBtn, blurBtn, resizeBtn, cropBtn])
         toolsStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -385,6 +401,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             handles.trailingAnchor.constraint(equalTo: zs.trailingAnchor),
         ])
         canvasHandles = handles
+        let loupeView = LoupeView()
+        cv.addSubview(loupeView)   // positioned by hand, over everything
 
         let hc = tScroll.heightAnchor.constraint(equalToConstant: thumbStripH)
         hc.isActive = true
@@ -568,6 +586,26 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             balloonOpacitySlider: balloonOpacitySliderLocal, balloonOpacityLabel: balloonOpacityLabelLocal,
             shapeStylesPanel: shapeStylesPanelLocal, balloonStylesPanel: balloonStylesPanelLocal)
         sb.translatesAutoresizingMaskIntoConstraints = false
+        // Fill tool: built here rather than in the sidebar's init.
+        let fillColorWellLocal  = well(loadColor(Prefs.fillColor, default: .white))
+        let fillTolerance0      = CGFloat(loadDouble(Prefs.fillTolerance, default: 0.1))
+        let fillToleranceSliderLocal = sld(0, 100, Double(fillTolerance0 * 100))
+        let fillToleranceLabelLocal  = vlbl(fmtPct(fillTolerance0))
+        let fillGlobalToggleLocal    = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+        fillGlobalToggleLocal.state  = UserDefaults.standard.bool(forKey: Prefs.fillGlobal) ? .on : .off
+        fillGlobalToggleLocal.toolTip = "Fill every matching colour in the picture, not just the area you click"
+        let fillStylesPanelLocal = StyleSwatchPanel()
+        fillStylesPanelLocal.emptyText = "Fills you use appear here."
+        sb.addToolSection(.fill, title: "FILL", rows: [
+            ("Color", fillColorWellLocal, nil),
+            ("Tolerance", fillToleranceSliderLocal, fillToleranceLabelLocal),
+            ("Global", fillGlobalToggleLocal, nil),
+        ], stylesPanel: fillStylesPanelLocal, help:
+            "Click the picture to fill the area of similar colour around that point. " +
+            "Tolerance sets how different a colour can be and still be filled; " +
+            "Global fills it everywhere in the picture. Annotations aren't filled.\n" +
+            "Press Z to switch to a magnifying lens for picking the exact pixel; Z again switches back.")
+
         sb.addEffectSection("BORDER", toggle: bToggle)
         sb.addEffectRow("Weight", bwSlider, bwLabel)
         sb.addEffectRow("Color",  bcWell)
@@ -597,7 +635,12 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         captureView = iv;  annotationOverlay = ol;  canvas = cv;  sidebar = sb
         thumbStack = ts;   thumbScroll = tScroll
         arrowToolButton = arrowBtn;  textToolButton = textBtn;   shapeToolButton = shapeBtn
-        blurToolButton = blurBtn;    highlightToolButton = highlightBtn
+        blurToolButton = blurBtn;    highlightToolButton = highlightBtn;  fillToolButton = fillBtn
+        fillColorWell = fillColorWellLocal
+        fillToleranceSlider = fillToleranceSliderLocal; fillToleranceLabel = fillToleranceLabelLocal
+        fillGlobalToggle = fillGlobalToggleLocal
+        fillStylesPanel = fillStylesPanelLocal
+        loupe = loupeView
         spotlightToolButton = spotlightBtn; stepToolButton = stepBtn
         zoomScroll = zs;  zoomLabel = zl
         cropToolButton = cropBtn;  resizeToolButton = resizeBtn;  ocrToolButton = ocrBtn;  cropOverlay = co
@@ -667,6 +710,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         selectBtn.target    = self; selectBtn.action    = #selector(toggleSelectTool(_:))
         blurBtn.target      = self; blurBtn.action      = #selector(toggleBlurTool(_:))
         highlightBtn.target  = self; highlightBtn.action  = #selector(toggleHighlightTool(_:))
+        fillBtn.target       = self; fillBtn.action       = #selector(toggleFillTool(_:))
+        fillColorWell.target       = self; fillColorWell.action       = #selector(colorPanelChanged)
+        fillToleranceSlider.target = self; fillToleranceSlider.action = #selector(fillToleranceChanged(_:))
+        fillGlobalToggle.target    = self; fillGlobalToggle.action    = #selector(fillGlobalChanged(_:))
         spotlightBtn.target  = self; spotlightBtn.action  = #selector(toggleSpotlightTool(_:))
         stepBtn.target       = self; stepBtn.action       = #selector(toggleStepTool(_:))
         zoomInBtn.target    = self; zoomInBtn.action    = #selector(zoomIn)
@@ -786,6 +833,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             case .shape:     self.annotationOverlay.activeTool = .shape
             case .blur:      self.annotationOverlay.activeTool = .blur
             case .highlight: self.annotationOverlay.activeTool = .highlight
+            case .fill:      self.annotationOverlay.activeTool = .fill
             case .ocr:       self.annotationOverlay.activeTool = .ocr
             case .spotlight: self.annotationOverlay.activeTool = .spotlight
             case .step:      self.annotationOverlay.activeTool = .step
@@ -858,6 +906,14 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             if lib.entries.indices.contains(i) { self?.applyArrowStyle(lib.entries[i].style) }
         }
         arrowStylesPanel.onTogglePin = { StyleLibraries.arrows.togglePin(at: $0) }
+        annotationOverlay.onFill = { [weak self] point in self?.performFill(at: point) }
+        annotationOverlay.onFillHover = { [weak self] point in self?.updateLoupe(at: point) }
+        StyleLibraries.fills.onChange = { [weak self] in self?.reloadStylePanels() }
+        fillStylesPanel.onApply = { [weak self] i in
+            let lib = StyleLibraries.fills
+            if lib.entries.indices.contains(i) { self?.applyFillStyle(lib.entries[i].style) }
+        }
+        fillStylesPanel.onTogglePin = { StyleLibraries.fills.togglePin(at: $0) }
         annotationOverlay.onShapeCreated   = { StyleLibraries.shapes.record(ShapeStyle($0)) }
         annotationOverlay.onBalloonCreated = { StyleLibraries.balloons.record(BalloonStyle($0)) }
         StyleLibraries.shapes.onChange   = { [weak self] in self?.reloadStylePanels() }
@@ -947,6 +1003,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             if self.grabbitDocument.hasImage {
                 self.applyActiveState()
             }
+            if let p = self.loupePoint { self.updateLoupe(at: p) }   // show the new pixels
         }
 
         // ── Crop overlay wiring ──────────────────────────────────────────────────
@@ -1049,6 +1106,17 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         }
     }
 
+    @objc private func toggleFillTool(_ sender: NSButton) {
+        if sender.state == .on {
+            syncToolbarState(to: .fill)
+            annotationOverlay.activeTool = .fill
+            window?.makeFirstResponder(annotationOverlay)
+        } else {
+            syncToolbarState(to: .none)
+            annotationOverlay.activeTool = .none
+        }
+    }
+
     @objc private func toggleSpotlightTool(_ sender: NSButton) {
         if sender.state == .on {
             syncToolbarState(to: .spotlight)
@@ -1103,6 +1171,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shapeToolButton.state     = tool == .shape     ? .on : .off
         blurToolButton.state      = tool == .blur      ? .on : .off
         highlightToolButton.state = tool == .highlight ? .on : .off
+        fillToolButton.state      = tool == .fill      ? .on : .off
         ocrToolButton.state       = tool == .ocr       ? .on : .off
         spotlightToolButton.state = tool == .spotlight ? .on : .off
         stepToolButton.state      = tool == .step      ? .on : .off
@@ -1119,6 +1188,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         case .shape:     return .shape
         case .blur:      return .blur
         case .highlight: return .highlight
+        case .fill:      return .fill
         case .ocr:       return .ocr
         case .spotlight: return .spotlight
         case .step:      return .step
@@ -1630,7 +1700,13 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         canvasHandles?.refresh()
     }
 
-    @objc private func canvasMoved(_ note: Notification) { canvasHandles?.refresh() }
+    @objc private func canvasMoved(_ note: Notification) {
+        canvasHandles?.refresh()
+        // The picture moved under a still pointer: the lens shows what's under it now.
+        if loupePoint != nil, let win = window {
+            updateLoupe(at: annotationOverlay.convert(win.mouseLocationOutsideOfEventStream, from: nil))
+        }
+    }
 
     /// Compute and apply a magnification that fits the image comfortably in the
     /// visible scroll area, capped at 1.0 so we never zoom in past 100%.
@@ -1870,9 +1946,70 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.savePrefs()
     }
 
+    // MARK: - Fill
+
+    @objc private func fillToleranceChanged(_ s: NSSlider) {
+        fillTolerance = CGFloat(s.doubleValue.rounded()) / 100
+        fillToleranceLabel.stringValue = fmtPct(fillTolerance)
+        saveDouble(Double(fillTolerance), key: Prefs.fillTolerance)
+    }
+
+    @objc private func fillGlobalChanged(_ b: NSButton) {
+        fillGlobal = b.state == .on
+        UserDefaults.standard.set(fillGlobal, forKey: Prefs.fillGlobal)
+    }
+
+    private func performFill(at point: CGPoint) {
+        let style = FillStyle(color: fillColor, tolerance: fillTolerance, global: fillGlobal)
+        if grabbitDocument.fill(at: point, color: fillColor, tolerance: fillTolerance, global: fillGlobal) {
+            StyleLibraries.fills.record(style)
+        }
+    }
+
+    /// Shows the lens over `point` (in the overlay's coordinates) when it's
+    /// over the picture, or hides it.
+    private func updateLoupe(at point: CGPoint?) {
+        loupePoint = point
+        guard let point, fillLensOn, annotationOverlay.activeTool == .fill,
+              annotationOverlay.imageDisplayRect.contains(point),
+              let (image, x, y) = grabbitDocument.basePixel(at: annotationOverlay.toNorm(point)) else {
+            loupe.hide()
+            annotationOverlay.fillLensShowing = false
+            return
+        }
+        loupe.show(at: canvas.convert(point, from: annotationOverlay), image: image, x: x, y: y)
+        annotationOverlay.fillLensShowing = true
+    }
+
+    /// Z with the Fill tool: the lens on or off.
+    private func toggleFillLens() {
+        fillLensOn.toggle()
+        UserDefaults.standard.set(fillLensOn, forKey: Prefs.fillLens)
+        if let win = window {
+            let p = annotationOverlay.convert(win.mouseLocationOutsideOfEventStream, from: nil)
+            updateLoupe(at: annotationOverlay.bounds.contains(p) ? p : nil)
+        }
+        annotationOverlay.refreshCursor()
+    }
+
+    /// Makes `s` the fill tool's settings.
+    private func applyFillStyle(_ s: FillStyle) {
+        fillColor = s.color.nsColor; fillTolerance = CGFloat(s.tolerance); fillGlobal = s.global
+        saveColor(fillColor, key: Prefs.fillColor)
+        saveDouble(Double(fillTolerance), key: Prefs.fillTolerance)
+        UserDefaults.standard.set(fillGlobal, forKey: Prefs.fillGlobal)
+        fillColorWell.color             = fillColor
+        fillToleranceSlider.doubleValue = Double(fillTolerance * 100)
+        fillToleranceLabel.stringValue  = fmtPct(fillTolerance)
+        fillGlobalToggle.state          = fillGlobal ? .on : .off
+    }
+
     // MARK: - Recent styles
 
     private func reloadStylePanels() {
+        fillStylesPanel.items = StyleLibraries.fills.entries.map { e in
+            .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
+        }
         arrowStylesPanel.items = StyleLibraries.arrows.entries.map { e in
             .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
         }
@@ -2076,6 +2213,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             grabbitDocument.shapeFillColor = shapeFillColorWell.color
             annotationOverlay.currentFillColor = grabbitDocument.shapeFillColor
             annotationOverlay.updateSelectedShape(fillColor: grabbitDocument.shapeFillColor)
+        } else if fillColorWell.isActive {
+            fillColor = fillColorWell.color
+            saveColor(fillColor, key: Prefs.fillColor)
         } else if highlightColorWell.isActive {
             grabbitDocument.highlightColor = highlightColorWell.color
             annotationOverlay.currentHighlightColor = grabbitDocument.highlightColor
@@ -2211,6 +2351,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shapeToolButton.state     = .off
         blurToolButton.state      = .off
         highlightToolButton.state = .off
+        fillToolButton.state      = .off
         ocrToolButton.state       = .off
         spotlightToolButton.state = .off
         stepToolButton.state      = .off
@@ -2334,6 +2475,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shapeToolButton.isEnabled     = false
         blurToolButton.isEnabled      = false
         highlightToolButton.isEnabled = false
+        fillToolButton.isEnabled      = false
         spotlightToolButton.isEnabled = false
         stepToolButton.isEnabled      = false
         balloonToolButton.isEnabled   = false
@@ -2359,6 +2501,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shapeToolButton.isEnabled     = false
         blurToolButton.isEnabled      = false
         highlightToolButton.isEnabled = false
+        fillToolButton.isEnabled      = false
         spotlightToolButton.isEnabled = false
         stepToolButton.isEnabled      = false
         balloonToolButton.isEnabled   = false
@@ -2377,6 +2520,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         shapeToolButton.isEnabled     = true
         blurToolButton.isEnabled      = true
         highlightToolButton.isEnabled = true
+        fillToolButton.isEnabled      = true
         spotlightToolButton.isEnabled = true
         stepToolButton.isEnabled      = true
         balloonToolButton.isEnabled   = true
@@ -2530,6 +2674,13 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private func handleToolShortcut(_ event: NSEvent) -> Bool {
         let mods = carbonModifiers(from: event.modifierFlags)
         let kc   = UInt32(event.keyCode)
+
+        // Z (on its own) switches the Fill tool's lens on and off.
+        if annotationOverlay.activeTool == .fill, mods == 0,
+           event.charactersIgnoringModifiers?.lowercased() == "z" {
+            if !event.isARepeat { toggleFillLens() }
+            return true
+        }
         func matches(_ cfg: HotkeyConfig) -> Bool { cfg.keyCode == kc && cfg.modifiers == mods }
 
         if matches(toolShortcuts.crop),      cropToolButton.isEnabled      { cropToolButton.performClick(nil);      return true }

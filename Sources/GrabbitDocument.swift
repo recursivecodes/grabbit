@@ -529,6 +529,43 @@ class GrabbitDocument: NSDocument {
                   actionName: actionName)
     }
 
+    // MARK: - Paint bucket (undoable)
+
+    /// Fills the part of the picture around `point` (normalized like the
+    /// annotations) with `color`: see `FloodFill`. Only the image itself is
+    /// filled, not the annotations over it or the border. Returns false when
+    /// nothing changed (a click on the border, or the area is that colour already).
+    @discardableResult
+    func fill(at point: CGPoint, color: NSColor, tolerance: CGFloat, global: Bool) -> Bool {
+        let size = currentImage.size
+        guard let (cg, x, y) = basePixel(at: point),
+              let out = FloodFill.fill(cg, x: x, y: y, color: color, tolerance: tolerance, global: global)
+        else { return false }
+
+        registerFullStateUndo("Fill")
+        currentImage = NSImage(cgImage: out, size: size)
+        updateChangeCount(.changeDone)
+        onImageChanged?()
+        onAnnotationsChanged?()
+        return true
+    }
+
+    /// The picture's pixels and which of them is at `point` (normalized like
+    /// the annotations), counted from the top-left; nil over the border or
+    /// outside the picture. What the Fill tool fills from, and its lens shows.
+    func basePixel(at point: CGPoint) -> (image: CGImage, x: Int, y: Int)? {
+        let size = currentImage.size
+        guard hasImage, size.width > 0, size.height > 0,
+              let cg = currentImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        // Normalized (with the border, y up) → base units → pixels (y down).
+        let b = shownBorder
+        let ux = point.x * (size.width + 2 * b) - b, uy = point.y * (size.height + 2 * b) - b
+        guard ux >= 0, uy >= 0, ux < size.width, uy < size.height else { return nil }
+        let x = min(cg.width - 1, Int(ux * CGFloat(cg.width) / size.width))
+        let y = cg.height - 1 - min(cg.height - 1, Int(uy * CGFloat(cg.height) / size.height))
+        return (cg, x, y)
+    }
+
     func applyResize(to image: NSImage) {
         let prev       = currentImage
         let prevArrows = arrows

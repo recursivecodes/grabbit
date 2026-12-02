@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - Tool
 
-enum AnnotationTool { case none, arrow, text, shape, blur, highlight, ocr, spotlight, step, select, balloon }
+enum AnnotationTool { case none, arrow, text, fill, shape, blur, highlight, ocr, spotlight, step, select, balloon }
 
 // MARK: - ShapeType
 
@@ -201,6 +201,7 @@ class AnnotationOverlay: NSView {
             if activeTool != .spotlight { selectedSpotlightID = nil }
             if activeTool != .step      { selectedStepID = nil }
             if activeTool != .select    { selectedImageLayerID = nil; selectionRect = nil }
+            if activeTool != .fill      { onFillHover?(nil) }
             extraSelectedIDs.removeAll()
             needsDisplay = true
         }
@@ -223,6 +224,46 @@ class AnnotationOverlay: NSView {
     var imageProvider:            (() -> NSImage?)?
     /// Fires with a normalized (0-1) rect when the user finishes dragging an OCR region.
     var onOCRRegionSelected:      ((CGRect) -> Void)?
+    /// Fires with the normalized point clicked with the Fill tool.
+    var onFill:                   ((CGPoint) -> Void)?
+    /// With the Fill tool, fires as the pointer moves over this view (its
+    /// location here), and with nil when it leaves or the tool changes.
+    var onFillHover:              ((CGPoint?) -> Void)?
+    /// Set while the Fill tool's lens shows, which replaces the pointer.
+    var fillLensShowing = false
+
+    /// An invisible pointer, for when the lens stands in for it.
+    private static let noCursor = NSCursor(image: NSImage(size: NSSize(width: 16, height: 16)),
+                                           hotSpot: NSPoint(x: 8, y: 8))
+
+    /// The Fill tool's pointer without the lens: a fine crosshair that stops
+    /// short of a small square around the point a click fills from. Black on
+    /// a thin white edge, so it shows on dark and light pictures alike.
+    static let fillCursor: NSCursor = {
+        let s: CGFloat = 25, c: CGFloat = 12.5, half: CGFloat = 3, gap: CGFloat = 6
+        let image = NSImage(size: NSSize(width: s, height: s), flipped: false) { _ in
+            let p = NSBezierPath()
+            p.move(to: CGPoint(x: 1, y: c));      p.line(to: CGPoint(x: c - gap, y: c))
+            p.move(to: CGPoint(x: c + gap, y: c)); p.line(to: CGPoint(x: s - 1, y: c))
+            p.move(to: CGPoint(x: c, y: 1));      p.line(to: CGPoint(x: c, y: c - gap))
+            p.move(to: CGPoint(x: c, y: c + gap)); p.line(to: CGPoint(x: c, y: s - 1))
+            p.append(NSBezierPath(rect: CGRect(x: c - half, y: c - half, width: half * 2, height: half * 2)))
+            NSColor.white.withAlphaComponent(0.9).setStroke()
+            p.lineWidth = 2.5; p.stroke()
+            NSColor.black.setStroke()
+            p.lineWidth = 1; p.stroke()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: c, y: c))
+    }()
+
+    /// Sets the pointer for wherever the mouse is now (after the lens is
+    /// switched on or off).
+    func refreshCursor() {
+        guard let win = window else { return }
+        let loc = convert(win.mouseLocationOutsideOfEventStream, from: nil)
+        if bounds.contains(loc) { updateCursor(at: loc) }
+    }
 
     // MARK: Selection state (view-only, not model)
     private var selectedArrowID: UUID? {
@@ -1084,6 +1125,7 @@ class AnnotationOverlay: NSView {
         let cursor: NSCursor
         switch activeTool {
         case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select, .balloon: cursor = .crosshair
+        case .fill:  cursor = Self.fillCursor
         case .text:  cursor = .iBeam
         case .none:  cursor = .arrow
         }
@@ -1095,12 +1137,18 @@ class AnnotationOverlay: NSView {
         trackingAreas.forEach { removeTrackingArea($0) }
         addTrackingArea(NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
             owner: self, userInfo: nil))
     }
 
     override func mouseMoved(with event: NSEvent) {
-        updateCursor(at: convert(event.locationInWindow, from: nil))
+        let loc = convert(event.locationInWindow, from: nil)
+        if activeTool == .fill { onFillHover?(loc) }
+        updateCursor(at: loc)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if activeTool == .fill { onFillHover?(nil) }
     }
 
     /// Pressing / releasing ⌘ over the region selection swaps hand ↔ scissors.
@@ -1112,12 +1160,16 @@ class AnnotationOverlay: NSView {
     }
 
     private func updateCursor(at loc: CGPoint) {
+        if activeTool == .fill {
+            (fillLensShowing ? Self.noCursor : Self.fillCursor).set()
+            return
+        }
         if let cursor = resizeCursor(at: loc) {
             cursor.set()
         } else {
             // Restore the tool's default cursor.
             switch activeTool {
-            case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select, .balloon: NSCursor.crosshair.set()
+            case .arrow, .shape, .blur, .highlight, .ocr, .spotlight, .step, .select, .balloon, .fill: NSCursor.crosshair.set()
             case .text:  NSCursor.iBeam.set()
             case .none:  NSCursor.arrow.set()
             }
@@ -1757,6 +1809,13 @@ class AnnotationOverlay: NSView {
         let imgRect = imageDisplayRect
         let mods = event.modifierFlags
 
+        // ── Fill: a click fills the picture under it, even where an annotation
+        //    lies over it (only the picture is filled). ───────────────────────────
+        if activeTool == .fill {
+            if imgRect.contains(loc) { onFill?(toNorm(loc)) }
+            return
+        }
+
         // ── ⌘-press inside the region selection: dragging cuts it out (see below).
         //    Checked before ⌘-click multi-selection, which would otherwise win. ──
         if editingID == nil, editingBalloonID == nil, mods.contains(.command), let sel = selectionRect,
@@ -1907,7 +1966,7 @@ class AnnotationOverlay: NSView {
                 needsDisplay = true
             }
 
-        case .none:
+        case .fill, .none:   // fill is handled at the top
             break
         }
     }

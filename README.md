@@ -24,6 +24,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
   - Balloon — speech / callout balloons (rectangle, rounded or round) with centred text and any number of draggable tails; configurable font, size, colour, border, fill and opacity; recently used styles one click away, with pinning
   - Shapes — rectangle, circle, rounded rectangle (adjustable corner radius) with configurable border and fill; recently used styles one click away, with pinning
   - Blur / Pixelate — draw a rectangle to obscure any region; choose Gaussian Blur or Pixelate style; intensity slider 1–100
+  - Fill — paint bucket: click to fill an area of the picture with a colour; adjustable tolerance, optional global fill, recently used fills one click away
   - Highlight — draw a semi-transparent color band over any region; configurable color and opacity
   - Spotlight — draw a window that stays bright while the surrounding image is dimmed; supports rectangle, circle, and rounded rectangle shapes; configurable overlay color and opacity; multiple spotlights can be placed without masking each other
   - Step — click to place auto-numbered circular badges for step-by-step instructions; configurable diameter, fill color, and text color; select a badge to edit its number
@@ -167,6 +168,7 @@ Select a tool from the toolbar at the top of the editor:
 | **Balloon** | Press on what the balloon should point at and drag to where it should go: the tail starts where you pressed and the balloon sits at the pointer. Or click for a balloon with its tail in a free spot. Type its text; double-click a balloon to edit the text again. A selected balloon shows a blue move handle in its middle: drag it to move the balloon while its tails keep pointing where they point (dragging the balloon anywhere else moves the tails with it). It also shows a green **+** on its bottom edge: drag it out to add a tail. Drag a tail's orange tip to aim it, or drop it back onto the balloon to remove the tail (right-click → Add Tail also works). Choose the shape (rectangle, rounded, round), font, size, colour, border, border colour, fill and opacity in the sidebar. **Recent styles** works as for shapes. |
 | **Shape** | Click-drag to draw. Drag the corner handles to resize. Drag the body to move. On a selected rounded rectangle, drag the yellow diamond on the top edge to change the corner radius. Under **Recent styles** in the sidebar, the styles you've drawn with are one click away: click a swatch to use it for new shapes and apply it to the selected ones. Hover a swatch and click the pin on its corner to keep it; pinned styles stay at the top, and their pin turns into an × to unpin. |
 | **Blur / Pixelate** | Click-drag to draw a blur region. Choose Gaussian Blur or Pixelate in the sidebar. Use the Intensity slider to control how strongly the content is obscured. |
+| **Fill** | The pointer is a fine crosshair with a small square at the point a click fills from. Press **Z** to swap it for a round lens that magnifies the pixels around the pointer 5×, with the pixel a click fills from outlined in the middle; **Z** again switches back (Grabbit remembers which you used). Click the picture to fill the area of similar colour around that point with the chosen colour (a clear colour erases it to transparent). **Tolerance** sets how far a colour can be from the one you clicked and still be filled: 0% fills only that exact colour. Tick **Global** to fill that colour everywhere in the picture, not just the connected area. The fill changes the picture itself, not the annotations over it or the border; ⌘Z undoes it. Fills you use appear under **Recent styles**, as for shapes. |
 | **Highlight** | Click-drag to draw a highlight band. Choose the color and opacity in the sidebar. |
 | **Spotlight** | Click-drag to draw a spotlight window. The area outside the window is dimmed by an overlay. Choose the shape (rectangle, circle, rounded rectangle), overlay color, and opacity in the sidebar. Multiple spotlights can be placed and they all share a single overlay layer. |
 | **Step** | Click to place a numbered badge. Badges are auto-numbered sequentially. Select a badge to edit its number, diameter, fill color, and text color in the sidebar. Drag to reposition. |
@@ -237,12 +239,14 @@ Sources/
   OverlayWindowController.swift — full-screen selection overlay
   AnnotationOverlay.swift       — annotation rendering and interaction (arrows, text, balloons, shapes, blur, highlight, spotlight, step, OCR)
   Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
-  StyleLibrary.swift            — recent / pinned shape and balloon styles and their sidebar swatches
+  StyleLibrary.swift            — recent / pinned shape, balloon, arrow and fill styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put
   CanvasHandlesView.swift       — the eight canvas handles around the image
+  FloodFill.swift               — the Fill tool's paint bucket
+  LoupeView.swift               — the Fill tool's magnifying lens
 
 Resources/
   Info.plist                    — bundle metadata

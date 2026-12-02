@@ -19,6 +19,8 @@ class TabbedEditorSidebar: NSView {
     private var spotlightPropViews:  [NSView] = []
     private var stepPropViews:       [NSView] = []
     private var balloonPropViews:    [NSView] = []
+    /// Sections added with `addToolSection`, by the tool that shows them.
+    private var toolSections:        [ToolMode: [NSView]] = [:]
 
     init(
         arrowWeightSlider: NSSlider, arrowWeightLabel: NSTextField, arrowColorWell: NSColorWell,
@@ -477,11 +479,54 @@ class TabbedEditorSidebar: NSView {
         spotlightPropViews.forEach { $0.isHidden = !isSpotlight }
         stepPropViews.forEach      { $0.isHidden = !isStep }
         balloonPropViews.forEach   { $0.isHidden = mode != .balloon }
+        for (m, views) in toolSections { views.forEach { $0.isHidden = m != mode } }
         if mode != .none && tabControl.selectedSegment != 0 {
             tabControl.selectedSegment = 0
             propertiesScroll.isHidden = false
             effectsScroll.isHidden = true
         }
+    }
+
+    // MARK: Tool sections
+
+    /// Adds a tool's section to the Properties tab, shown while `mode` is the
+    /// active tool: a header, a row per control (label, control, value), then
+    /// optionally the recent styles and a few lines of help.
+    func addToolSection(_ mode: ToolMode, title: String,
+                        rows: [(label: String, control: NSView, value: NSTextField?)],
+                        stylesPanel: NSView? = nil, help: String? = nil) {
+        var views: [NSView] = [makeSectionBox(title)]
+        views += rows.map { makeSidebarRow($0.label, $0.control, $0.value) }
+        if let panel = stylesPanel {
+            views += [makeSectionBox("RECENT STYLES"), panel]
+        }
+        var helpBox: NSView?
+        if let help {
+            let label = NSTextField(wrappingLabelWithString: help)
+            label.font = NSFont.systemFont(ofSize: 11)
+            label.textColor = .secondaryLabelColor
+            label.translatesAutoresizingMaskIntoConstraints = false
+            let box = NSView()
+            box.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.topAnchor.constraint(equalTo: box.topAnchor, constant: 10),
+                label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -4),
+                label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
+                label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
+            ])
+            views.append(box)
+            helpBox = box
+        }
+        for v in views {
+            v.isHidden = true
+            propertiesStack.addArrangedSubview(v)
+        }
+        for v in [stylesPanel, helpBox].compactMap({ $0 }) {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
+        }
+        toolSections[mode, default: []] += views
     }
 
     // MARK: Effects panel builders

@@ -39,6 +39,11 @@ enum Prefs {
     static let shapeStyles         = "grabbit.shapeStyles"     // recent + pinned (JSON)
     static let balloonStyles       = "grabbit.balloonStyles"
     static let arrowStyles         = "grabbit.arrowStyles"
+    static let fillColor           = "grabbit.fillColor"
+    static let fillTolerance       = "grabbit.fillTolerance"   // 0–1
+    static let fillGlobal          = "grabbit.fillGlobal"
+    static let fillStyles          = "grabbit.fillStyles"
+    static let fillLens            = "grabbit.fillLens"        // Z: magnifying lens instead of the pointer
     static let libraryPath       = "grabbit.libraryPath"
     static let footerHeight      = "grabbit.footerHeight"
 }
@@ -77,4 +82,4 @@ func saveString(_ value: String, key: String) {
 
 // MARK: - Tool mode
 
-enum ToolMode { case none, arrow, text, shape, crop, blur, highlight, ocr, spotlight, step, select, balloon }
+enum ToolMode { case none, arrow, text, fill, shape, crop, blur, highlight, ocr, spotlight, step, select, balloon }
