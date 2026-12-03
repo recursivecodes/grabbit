@@ -755,15 +755,20 @@ class GrabbitDocument: NSDocument {
 
     func updateShape(id: UUID, rect: CGRect? = nil, shapeType: ShapeType? = nil,
                      borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
-                     fillColor: NSColor? = nil, cornerRadius: CGFloat? = nil) {
+                     fillColor: NSColor? = nil, cornerRadius: CGFloat? = nil,
+                     rotation: CGFloat? = nil) {
         guard let idx = shapes.firstIndex(where: { $0.id == id }) else { return }
         let prev = shapes[idx]
         undoManager?.registerUndo(withTarget: self) { doc in
             doc.updateShape(id: id, rect: prev.rect, shapeType: prev.shapeType,
                             borderWeight: prev.borderWeight, borderColor: prev.borderColor,
-                            fillColor: prev.fillColor, cornerRadius: prev.cornerRadius)
+                            fillColor: prev.fillColor, cornerRadius: prev.cornerRadius,
+                            rotation: prev.rotation)
         }
-        undoManager?.setActionName("Edit Shape")
+        let onlyTurned = rotation != nil && rect == nil && shapeType == nil && borderWeight == nil
+            && borderColor == nil && fillColor == nil && cornerRadius == nil
+        undoManager?.setActionName(onlyTurned ? "Rotate Shape" : "Edit Shape")
+        if let v = rotation     { shapes[idx].rotation     = v }
         if let v = rect         { shapes[idx].rect         = v }
         if let v = shapeType    { shapes[idx].shapeType    = v }
         if let v = borderWeight { shapes[idx].borderWeight = v }
@@ -942,7 +947,7 @@ class GrabbitDocument: NSDocument {
         imageLayers.append(layer)
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
-        growCanvas(toInclude: layer.rect, actionName: "Paste Layer")
+        growCanvas(toInclude: shownBounds(of: layer), actionName: "Paste Layer")
     }
 
     func removeImageLayer(id: UUID) {
@@ -957,17 +962,30 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
-    func updateImageLayer(id: UUID, rect: CGRect) {
+    func updateImageLayer(id: UUID, rect: CGRect? = nil, rotation: CGFloat? = nil) {
         guard let idx = imageLayers.firstIndex(where: { $0.id == id }) else { return }
-        let prev = imageLayers[idx].rect
+        let prev = imageLayers[idx]
         undoManager?.registerUndo(withTarget: self) { doc in
-            doc.updateImageLayer(id: id, rect: prev)
+            doc.updateImageLayer(id: id, rect: prev.rect, rotation: prev.rotation)
         }
-        undoManager?.setActionName("Move Layer")
-        imageLayers[idx].rect = rect
+        let name = rect == nil && rotation != nil ? "Rotate Layer" : "Move Layer"
+        undoManager?.setActionName(name)
+        if let rect { imageLayers[idx].rect = rect }
+        if let rotation { imageLayers[idx].rotation = rotation }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
-        growCanvas(toInclude: rect, actionName: "Move Layer")
+        growCanvas(toInclude: shownBounds(of: imageLayers[idx]), actionName: name)
+    }
+
+    /// The normalized box a layer covers on the picture, turned or not.
+    private func shownBounds(of layer: ImageLayer) -> CGRect {
+        guard layer.rotation != 0 else { return layer.rect }
+        // Turn in image units, where x and y have the same scale.
+        let sw = currentImage.size.width + 2 * shownBorder, sh = currentImage.size.height + 2 * shownBorder
+        let r = layer.rect
+        let b = Rotation.bounds(of: CGRect(x: r.minX * sw, y: r.minY * sh, width: r.width * sw, height: r.height * sh),
+                                rotatedBy: layer.rotation)
+        return CGRect(x: b.minX / sw, y: b.minY / sh, width: b.width / sw, height: b.height / sh)
     }
 
     func addBalloon(_ balloon: Balloon) {
@@ -997,7 +1015,7 @@ class GrabbitDocument: NSDocument {
                        fontName: String? = nil, fontSize: CGFloat? = nil, textColor: NSColor? = nil,
                        borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
                        fillColor: NSColor? = nil, opacity: CGFloat? = nil,
-                       actionName: String = "Edit Balloon") {
+                       rotation: CGFloat? = nil, actionName: String = "Edit Balloon") {
         guard let idx = balloons.firstIndex(where: { $0.id == id }) else { return }
         let prev = balloons[idx]
         undoManager?.registerUndo(withTarget: self) { doc in
@@ -1005,9 +1023,10 @@ class GrabbitDocument: NSDocument {
                               text: prev.text, fontName: prev.fontName, fontSize: prev.fontSize,
                               textColor: prev.textColor, borderWeight: prev.borderWeight,
                               borderColor: prev.borderColor, fillColor: prev.fillColor,
-                              opacity: prev.opacity, actionName: actionName)
+                              opacity: prev.opacity, rotation: prev.rotation, actionName: actionName)
         }
         undoManager?.setActionName(actionName)
+        if let v = rotation     { balloons[idx].rotation     = v }
         if let v = rect         { balloons[idx].rect         = v }
         if let v = shapeType    { balloons[idx].shapeType    = v }
         if let v = tails        { balloons[idx].tails        = v }
@@ -1033,7 +1052,7 @@ class GrabbitDocument: NSDocument {
         updateChangeCount(.changeDone)
         onImageChanged?()
         onAnnotationsChanged?()
-        growCanvas(toInclude: layer.rect, actionName: "Cut Selection")
+        growCanvas(toInclude: shownBounds(of: layer), actionName: "Cut Selection")
     }
 
     /// The given annotations / layers as a clipboard snapshot.
@@ -1112,7 +1131,7 @@ class GrabbitDocument: NSDocument {
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
         // Pasted image layers grow the canvas like a dropped selection.
-        let pastedLayers = c.layers.map { moved($0.rect) }
+        let pastedLayers = c.layers.map { var l = $0; l.rect = moved(l.rect); return shownBounds(of: l) }
         if let first = pastedLayers.first {
             growCanvas(toInclude: pastedLayers.dropFirst().reduce(first) { $0.union($1) }, actionName: "Paste")
         }

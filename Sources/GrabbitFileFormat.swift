@@ -115,17 +115,21 @@ struct CodableShape: Codable {
     /// Optional so sidecars written before corner radii were adjustable still
     /// decode; they get the previous fixed radius of 10.
     let cornerRadius: Double?
+    /// Radians; left out when 0 (and missing in older sidecars).
+    let rotation: Double?
     init(_ s: Shape) {
         id = s.id; zOrder = s.zOrder
         rect = CodableRect(s.rect); shapeType = CodableShapeType(s.shapeType)
         borderWeight = Double(s.borderWeight)
         borderColor = CodableColor(s.borderColor); fillColor = CodableColor(s.fillColor)
         cornerRadius = Double(s.cornerRadius)
+        rotation = s.rotation == 0 ? nil : Double(s.rotation)
     }
     var shape: Shape {
         Shape(id: id, zOrder: zOrder, rect: rect.cgRect, shapeType: shapeType.shapeType,
               borderWeight: CGFloat(borderWeight), borderColor: borderColor.nsColor,
-              fillColor: fillColor.nsColor, cornerRadius: CGFloat(cornerRadius ?? 10))
+              fillColor: fillColor.nsColor, cornerRadius: CGFloat(cornerRadius ?? 10),
+              rotation: CGFloat(rotation ?? 0))
     }
 }
 
@@ -196,6 +200,8 @@ struct CodableBalloon: Codable {
     let fontName: String; let fontSize: Double; let textColor: CodableColor
     let borderWeight: Double; let borderColor: CodableColor; let fillColor: CodableColor
     let opacity: Double
+    /// Radians; left out when 0 (and missing in older sidecars).
+    let rotation: Double?
     init(_ b: Balloon) {
         id = b.id; zOrder = b.zOrder
         rect = CodableRect(b.rect); shapeType = CodableShapeType(b.shapeType)
@@ -205,13 +211,15 @@ struct CodableBalloon: Codable {
         borderWeight = Double(b.borderWeight)
         borderColor = CodableColor(b.borderColor); fillColor = CodableColor(b.fillColor)
         opacity = Double(b.opacity)
+        rotation = b.rotation == 0 ? nil : Double(b.rotation)
     }
     var balloon: Balloon {
         Balloon(id: id, zOrder: zOrder, rect: rect.cgRect, shapeType: shapeType.shapeType,
                 tails: tails.map(\.cgPoint), text: text,
                 fontName: fontName, fontSize: CGFloat(fontSize), textColor: textColor.nsColor,
                 borderWeight: CGFloat(borderWeight), borderColor: borderColor.nsColor,
-                fillColor: fillColor.nsColor, opacity: CGFloat(opacity))
+                fillColor: fillColor.nsColor, opacity: CGFloat(opacity),
+                rotation: CGFloat(rotation ?? 0))
     }
 }
 
@@ -220,6 +228,8 @@ struct CodableImageLayer: Codable {
     let id: UUID; let zOrder: Int
     let rect: CodableRect
     let png: Data
+    /// Radians; left out when 0 (and missing in older sidecars).
+    let rotation: Double?
     init?(_ l: ImageLayer) {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(
@@ -228,11 +238,12 @@ struct CodableImageLayer: Codable {
         CGImageDestinationAddImage(dest, l.image, nil)
         guard CGImageDestinationFinalize(dest) else { return nil }
         id = l.id; zOrder = l.zOrder; rect = CodableRect(l.rect); png = data as Data
+        rotation = l.rotation == 0 ? nil : Double(l.rotation)
     }
     var imageLayer: ImageLayer? {
         guard let src = CGImageSourceCreateWithData(png as CFData, nil),
               let cg  = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
-        return ImageLayer(id: id, zOrder: zOrder, rect: rect.cgRect, image: cg)
+        return ImageLayer(id: id, zOrder: zOrder, rect: rect.cgRect, image: cg, rotation: CGFloat(rotation ?? 0))
     }
 }
 

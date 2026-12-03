@@ -25,6 +25,8 @@ struct Shape {
     /// Corner radius for `.roundedRectangle`, in display points (scaled for
     /// export like `borderWeight`). Clamped to half the shorter side when drawn.
     var cornerRadius: CGFloat = 10
+    /// Turn about the centre of `rect`, in radians (see `Rotation`).
+    var rotation: CGFloat = 0
 }
 
 // MARK: - BlurRegion
@@ -82,6 +84,8 @@ struct ImageLayer {
     var zOrder: Int = 0
     var rect: CGRect      // normalized 0-1 relative to imageDisplayRect, y=0 at bottom
     var image: CGImage
+    /// Turn about the centre of `rect`, in radians (see `Rotation`).
+    var rotation: CGFloat = 0
 }
 
 // MARK: - Arrow
@@ -306,7 +310,18 @@ class AnnotationOverlay: NSView {
         }
     }
 
-    enum ResizeCorner { case topLeft, topRight, bottomLeft, bottomRight }
+    /// A resize handle: a corner, or (for shapes, balloons and selections)
+    /// the middle of an edge, which moves only that edge.
+    enum ResizeCorner {
+        case topLeft, topRight, bottomLeft, bottomRight
+        case top, bottom, left, right
+        var isEdge: Bool {
+            switch self {
+            case .top, .bottom, .left, .right: return true
+            default: return false
+            }
+        }
+    }
 
     fileprivate enum DragState {
         case none
@@ -347,6 +362,9 @@ class AnnotationOverlay: NSView {
         case resizingBalloon(id: UUID, corner: ResizeCorner, originalRect: CGRect)
         /// Dragging a tail tip (`index`), or a new tail out of the + handle (nil).
         case draggingBalloonTail(id: UUID, index: Int?)
+        /// Dragging the rotation handle of a shape, balloon or selection about
+        /// `center`; `startAngle` is the pointer's angle when it was pressed.
+        case rotating(id: UUID, center: CGPoint, startAngle: CGFloat, origRotation: CGFloat)
     }
     private var dragState: DragState = .none
 
@@ -357,6 +375,7 @@ class AnnotationOverlay: NSView {
     private var liveDragRect:       CGRect?
     private var liveDragTextPos:    CGPoint?   // for text move preview
     private var liveCornerRadius:   CGFloat?   // for corner-radius drag preview
+    private var liveRotation:       CGFloat?   // while dragging a rotation handle
     private var liveTailTip:        CGPoint?   // view coords, for tail drag preview
     // Anchor point (view coords) captured at mouseDown for whole-move drags.
     private var dragAnchor:         CGPoint = .zero
@@ -433,16 +452,20 @@ class AnnotationOverlay: NSView {
             } else {
                 radius = s.cornerRadius
             }
+            let turn = rotation(of: s.id), dr = drawRect.standardized
             items.append(DrawItem(zOrder: s.zOrder) {
-                self.drawShapeRect(drawRect.standardized, shapeType: s.shapeType,
-                                   borderWeight: s.borderWeight, borderColor: s.borderColor,
-                                   fillColor: s.fillColor, cornerRadius: radius,
-                                   selected: self.selectedShapeID == s.id)
-                if self.selectedShapeID == s.id {
-                    self.drawCornerHandles(for: drawRect.standardized)
-                    if s.shapeType == .roundedRectangle {
-                        self.drawCornerRadiusHandle(
-                            at: self.cornerRadiusHandlePoint(for: drawRect, radius: radius))
+                Rotation.drawing(rotatedBy: turn, about: CGPoint(x: dr.midX, y: dr.midY)) {
+                    self.drawShapeRect(dr, shapeType: s.shapeType,
+                                       borderWeight: s.borderWeight, borderColor: s.borderColor,
+                                       fillColor: s.fillColor, cornerRadius: radius,
+                                       selected: self.selectedShapeID == s.id)
+                    if self.selectedShapeID == s.id {
+                        self.drawCornerHandles(for: dr, edges: true)
+                        self.drawRotationHandle(for: dr)
+                        if s.shapeType == .roundedRectangle {
+                            self.drawCornerRadiusHandle(
+                                at: self.cornerRadiusHandlePoint(for: drawRect, radius: radius))
+                        }
                     }
                 }
             })
@@ -529,9 +552,12 @@ class AnnotationOverlay: NSView {
             } else {
                 drawRect = normRectToView(l.rect).standardized
             }
+            let turn = rotation(of: l.id)
             items.append(DrawItem(zOrder: l.zOrder) {
-                self.drawImageLayer(l, viewRect: drawRect,
-                                    selected: self.selectedImageLayerID == l.id)
+                Rotation.drawing(rotatedBy: turn, about: CGPoint(x: drawRect.midX, y: drawRect.midY)) {
+                    self.drawImageLayer(l, viewRect: drawRect,
+                                        selected: self.selectedImageLayerID == l.id)
+                }
             })
         }
 
@@ -552,13 +578,35 @@ class AnnotationOverlay: NSView {
             }
             let selected = selectedBalloonID == b.id
             let editing  = editingBalloonID == b.id
+            // Drawn turned, with the tips turned back into its frame so they
+            // still land where they point.
+            let turn = rotation(of: b.id), centre = CGPoint(x: body.midX, y: body.midY)
+            let localTips = tips.map { Rotation.rotate($0, by: -turn, about: centre) }
             items.append(DrawItem(zOrder: b.zOrder) {
-                BalloonGeometry.draw(b, body: body, tips: tips, scale: 1, drawText: !editing)
-                if selected { self.drawBalloonSelection(body: body, tips: tips, editing: editing) }
+                Rotation.drawing(rotatedBy: turn, about: centre) {
+                    BalloonGeometry.draw(b, body: body, tips: localTips, scale: 1, drawText: !editing)
+                    if selected { self.drawBalloonSelection(body: body, tips: localTips, editing: editing) }
+                }
             })
         }
 
         items.sorted { $0.zOrder < $1.zOrder }.forEach { $0.draw() }
+
+        // The angle, next to the rotation handle, while it's being turned.
+        if case .rotating(let id, let centre, _, _) = dragState, let a = liveRotation,
+           let vr = (shapes.first(where: { $0.id == id })?.rect
+                     ?? balloons.first(where: { $0.id == id })?.rect
+                     ?? imageLayers.first(where: { $0.id == id })?.rect).map({ viewRect(for: $0).standardized }) {
+            let h = Rotation.rotate(rotationHandlePoint(for: vr), by: a, about: centre)
+            let text = NSAttributedString(string: "\(Rotation.degrees(a))°", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11 * ui, weight: .medium),
+                .foregroundColor: NSColor.white])
+            let ts = text.size()
+            let box = CGRect(x: h.x + 10 * ui, y: h.y + 6 * ui, width: ts.width + 10 * ui, height: ts.height + 4 * ui)
+            NSColor.black.withAlphaComponent(0.7).setFill()
+            NSBezierPath(roundedRect: box, xRadius: 4 * ui, yRadius: 4 * ui).fill()
+            text.draw(at: CGPoint(x: box.minX + 5 * ui, y: box.minY + 2 * ui))
+        }
 
         // Outlines for items added to the selection with ⇧/⌘-click.
         for id in extraSelectedIDs {
@@ -757,8 +805,9 @@ class AnnotationOverlay: NSView {
         guard let id = selectedShapeID,
               let s = shapes.first(where: { $0.id == id }),
               s.shapeType == .roundedRectangle else { return nil }
-        let h = cornerRadiusHandlePoint(for: viewRect(for: s.rect), radius: s.cornerRadius)
-        return hypot(pt.x - h.x, pt.y - h.y) <= handleRadius ? s : nil
+        let vr = viewRect(for: s.rect)
+        let h = cornerRadiusHandlePoint(for: vr, radius: s.cornerRadius), lp = unturned(pt, s.rotation, in: vr)
+        return hypot(lp.x - h.x, lp.y - h.y) <= handleRadius ? s : nil
     }
 
     private func drawResizeHandle(at point: CGPoint) {
@@ -769,19 +818,111 @@ class AnnotationOverlay: NSView {
         NSColor.systemBlue.setStroke(); circle.lineWidth = 2 * ui; circle.stroke()
     }
 
-    private func drawCornerHandles(for viewRect: CGRect) {
+    /// The corner handles, and with `edges` the smaller ones in the middle of
+    /// each edge.
+    private func drawCornerHandles(for viewRect: CGRect, edges: Bool = false) {
         let r = viewRect.standardized
         drawResizeHandle(at: CGPoint(x: r.minX, y: r.minY))
         drawResizeHandle(at: CGPoint(x: r.maxX, y: r.minY))
         drawResizeHandle(at: CGPoint(x: r.minX, y: r.maxY))
         drawResizeHandle(at: CGPoint(x: r.maxX, y: r.maxY))
+        guard edges else { return }
+        for p in [CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.midX, y: r.maxY),
+                  CGPoint(x: r.minX, y: r.midY), CGPoint(x: r.maxX, y: r.midY)] {
+            let k: CGFloat = 3.5 * ui
+            let dot = NSBezierPath(ovalIn: CGRect(x: p.x - k, y: p.y - k, width: k * 2, height: k * 2))
+            NSColor.white.setFill(); dot.fill()
+            NSColor.systemBlue.setStroke(); dot.lineWidth = 1.5 * ui; dot.stroke()
+        }
+    }
+
+    // MARK: Rotation
+
+    /// How far a shape, balloon or selection is turned (live while its
+    /// rotation handle is dragged); 0 for anything else.
+    private func rotation(of id: UUID) -> CGFloat {
+        if case .rotating(let rid, _, _, _) = dragState, rid == id, let a = liveRotation { return a }
+        return shapes.first(where: { $0.id == id })?.rotation
+            ?? balloons.first(where: { $0.id == id })?.rotation
+            ?? imageLayers.first(where: { $0.id == id })?.rotation ?? 0
+    }
+
+    /// `pt` in the frame of an item drawn in `vr` and turned by `a`, where
+    /// the item is upright: what its unturned hit tests need.
+    private func unturned(_ pt: CGPoint, _ a: CGFloat, in vr: CGRect) -> CGPoint {
+        let r = vr.standardized
+        return Rotation.rotate(pt, by: -a, about: CGPoint(x: r.midX, y: r.midY))
+    }
+
+    /// The rotation handle: outside the top-right corner (in the item's own,
+    /// turned frame).
+    private func rotationHandlePoint(for vr: CGRect) -> CGPoint {
+        let r = vr.standardized
+        return CGPoint(x: r.maxX + 16 * ui, y: r.maxY + 16 * ui)
+    }
+
+    /// Draws the rotation handle for an item drawn in `vr` (call while the
+    /// item's turn is applied to the context).
+    private func drawRotationHandle(for vr: CGRect) {
+        let r = vr.standardized, p = rotationHandlePoint(for: r)
+        let stem = NSBezierPath()
+        stem.move(to: CGPoint(x: r.maxX + 3 * ui, y: r.maxY + 3 * ui))
+        stem.line(to: CGPoint(x: p.x - 4 * ui, y: p.y - 4 * ui))
+        stem.lineWidth = 1 * ui
+        NSColor.systemBlue.withAlphaComponent(0.8).setStroke(); stem.stroke()
+        let k = 6 * ui
+        let dot = NSBezierPath(ovalIn: CGRect(x: p.x - k, y: p.y - k, width: k * 2, height: k * 2))
+        NSColor.white.setFill(); dot.fill()
+        NSColor.systemBlue.setStroke(); dot.lineWidth = 1.5 * ui; dot.stroke()
+        let config = NSImage.SymbolConfiguration(pointSize: 7 * ui, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.systemBlue]))
+        if let img = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Rotate")?
+            .withSymbolConfiguration(config) {
+            let sz = img.size
+            img.draw(in: CGRect(x: p.x - sz.width / 2, y: p.y - sz.height / 2, width: sz.width, height: sz.height))
+        }
+    }
+
+    /// The selected shape, balloon (not being typed in) or selection whose
+    /// rotation handle is under `pt`: its id, view rect and turn.
+    private func hitRotationHandle(at pt: CGPoint) -> (id: UUID, rect: CGRect, rotation: CGFloat)? {
+        var candidates: [(UUID, CGRect, CGFloat)] = []
+        if let id = selectedShapeID, let s = shapes.first(where: { $0.id == id }) {
+            candidates.append((id, viewRect(for: s.rect).standardized, s.rotation))
+        }
+        if let id = selectedBalloonID, editingBalloonID != id, let b = balloons.first(where: { $0.id == id }) {
+            candidates.append((id, viewRect(for: b.rect).standardized, b.rotation))
+        }
+        if let id = selectedImageLayerID, let l = imageLayers.first(where: { $0.id == id }) {
+            candidates.append((id, viewRect(for: l.rect).standardized, l.rotation))
+        }
+        for (id, vr, a) in candidates {
+            let h = rotationHandlePoint(for: vr), lp = unturned(pt, a, in: vr)
+            if hypot(lp.x - h.x, lp.y - h.y) <= handleRadius { return (id, vr, a) }
+        }
+        return nil
+    }
+
+    /// Where a resize handle sits on a view rect.
+    private func handlePoint(_ h: ResizeCorner, of r: CGRect) -> CGPoint {
+        switch h {
+        case .bottomLeft:  return CGPoint(x: r.minX, y: r.minY)
+        case .bottomRight: return CGPoint(x: r.maxX, y: r.minY)
+        case .topLeft:     return CGPoint(x: r.minX, y: r.maxY)
+        case .topRight:    return CGPoint(x: r.maxX, y: r.maxY)
+        case .bottom:      return CGPoint(x: r.midX, y: r.minY)
+        case .top:         return CGPoint(x: r.midX, y: r.maxY)
+        case .left:        return CGPoint(x: r.minX, y: r.midY)
+        case .right:       return CGPoint(x: r.maxX, y: r.midY)
+        }
     }
 
     // MARK: Balloon handles
 
-    /// Where the "+" (drag out a new tail) handle sits: middle of the bottom edge.
+    /// Where the "+" (drag out a new tail) handle sits: just below the middle
+    /// of the bottom edge, clear of the edge's resize handle.
     private func balloonAddTailHandlePoint(body r: CGRect) -> CGPoint {
-        CGPoint(x: r.midX, y: r.minY)
+        CGPoint(x: r.midX, y: r.minY - 18 * ui)
     }
 
     private func drawBalloonSelection(body r: CGRect, tips: [CGPoint], editing: Bool) {
@@ -789,7 +930,7 @@ class AnnotationOverlay: NSView {
         selPath.lineWidth = 1.5 * ui
         NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
         selPath.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0); selPath.stroke()
-        drawCornerHandles(for: r)
+        drawCornerHandles(for: r, edges: true)
         // Tail tips (drag to aim; drop back on the balloon to remove).
         for tip in tips where !BalloonGeometry.bodyContains(tip, body: r, shapeType: .rectangle) {
             let c = NSBezierPath(ovalIn: CGRect(x: tip.x - 6 * ui, y: tip.y - 6 * ui,
@@ -799,7 +940,10 @@ class AnnotationOverlay: NSView {
         }
         // Middle handle: drag it to move the body while the tails keep pointing
         // where they point. Not while typing, when it would sit on the text.
-        if !editing { drawBalloonMoveHandle(at: CGPoint(x: r.midX, y: r.midY)) }
+        if !editing {
+            drawBalloonMoveHandle(at: CGPoint(x: r.midX, y: r.midY))
+            drawRotationHandle(for: r)
+        }
         // "+" handle: drag it out to add a tail.
         let p = balloonAddTailHandlePoint(body: r)
         let plus = NSBezierPath(ovalIn: CGRect(x: p.x - 7 * ui, y: p.y - 7 * ui,
@@ -846,22 +990,25 @@ class AnnotationOverlay: NSView {
         guard let id = selectedBalloonID, editingBalloonID != id,
               let b = balloons.first(where: { $0.id == id }) else { return nil }
         let body = viewRect(for: b.rect).standardized
+        let lp = unturned(pt, b.rotation, in: body)   // everything in the balloon's frame
         for (i, t) in b.tails.enumerated().reversed() {
-            let v = toView(t)
+            let v = unturned(toView(t), b.rotation, in: body)
             if !BalloonGeometry.bodyContains(v, body: body, shapeType: .rectangle),
-               hypot(pt.x - v.x, pt.y - v.y) <= handleRadius { return (b, i) }
+               hypot(lp.x - v.x, lp.y - v.y) <= handleRadius { return (b, i) }
         }
         let plus = balloonAddTailHandlePoint(body: body)
-        return hypot(pt.x - plus.x, pt.y - plus.y) <= handleRadius ? (b, nil) : nil
+        return hypot(lp.x - plus.x, lp.y - plus.y) <= handleRadius ? (b, nil) : nil
     }
 
     /// True if `pt` is on the balloon's body or one of its tails.
     private func balloonHit(_ b: Balloon, at pt: CGPoint) -> Bool {
         let body = viewRect(for: b.rect).standardized
+        let pt = unturned(pt, b.rotation, in: body)   // in the balloon's frame
         if body.contains(pt) { return true }
         for t in b.tails {
             guard let tri = BalloonGeometry.tailTriangle(body: body, shapeType: b.shapeType,
-                                                         tip: toView(t), scale: 1) else { continue }
+                                                         tip: unturned(toView(t), b.rotation, in: body),
+                                                         scale: 1) else { continue }
             let path = NSBezierPath()
             path.move(to: tri[0]); path.line(to: tri[1]); path.line(to: tri[2]); path.close()
             if path.contains(pt) { return true }
@@ -1065,7 +1212,8 @@ class AnnotationOverlay: NSView {
             NSColor.selectedControlColor.withAlphaComponent(0.9).setStroke()
             border.setLineDash([5 * ui, 3 * ui], count: 2, phase: 0)
             border.stroke()
-            drawCornerHandles(for: viewRect)
+            drawCornerHandles(for: viewRect, edges: true)
+            drawRotationHandle(for: viewRect)
         }
     }
 
@@ -1179,6 +1327,7 @@ class AnnotationOverlay: NSView {
     /// Returns the appropriate resize cursor if `pt` is over a corner handle
     /// of any selected rect-based annotation, otherwise nil.
     private func resizeCursor(at pt: CGPoint) -> NSCursor? {
+        if hitRotationHandle(at: pt) != nil { return Self.rotateCursor }
         if hitCornerRadiusHandle(at: pt) != nil { return .resizeLeftRight }
         if hitBalloonTailHandle(at: pt) != nil { return .pointingHand }
         if hitBalloonMoveHandle(at: pt) != nil { return .openHand }
@@ -1192,52 +1341,61 @@ class AnnotationOverlay: NSView {
             return NSEvent.modifierFlags.contains(.command) ? Self.scissorsCursor : .openHand
         }
         // Collect all rect-based annotations that have a selected state.
-        var rects: [(CGRect, UUID)] = []
+        // (rect, whether it has edge handles too, its turn)
+        var rects: [(CGRect, Bool, CGFloat)] = []
         if let id = selectedShapeID,
            let s = shapes.first(where: { $0.id == id }) {
-            rects.append((viewRect(for: s.rect), id))
+            rects.append((viewRect(for: s.rect), true, s.rotation))
         }
         if let id = selectedBlurID,
            let r = blurRegions.first(where: { $0.id == id }) {
-            rects.append((viewRect(for: r.rect), id))
+            rects.append((viewRect(for: r.rect), false, 0))
         }
         if let id = selectedHighlightID,
            let h = highlights.first(where: { $0.id == id }) {
-            rects.append((viewRect(for: h.rect), id))
+            rects.append((viewRect(for: h.rect), false, 0))
         }
         if let id = selectedSpotlightID,
            let s = spotlights.first(where: { $0.id == id }) {
-            rects.append((viewRect(for: s.rect), id))
+            rects.append((viewRect(for: s.rect), false, 0))
         }
         if let id = selectedImageLayerID,
            let l = imageLayers.first(where: { $0.id == id }) {
-            rects.append((viewRect(for: l.rect), id))
+            rects.append((viewRect(for: l.rect), true, l.rotation))
         }
         if let id = selectedBalloonID, editingBalloonID != id,
            let b = balloons.first(where: { $0.id == id }) {
-            rects.append((viewRect(for: b.rect), id))
+            rects.append((viewRect(for: b.rect), true, b.rotation))
         }
 
-        for (vr, _) in rects {
-            guard let corner = hitCorner(of: vr, at: pt) else { continue }
-            let r = vr.standardized
-            // Determine which diagonal the corner sits on.
-            // Top-right / bottom-left → NE-SW resize (↗)
-            // Top-left / bottom-right → NW-SE resize (↖)
-            switch corner {
-            case .topRight, .bottomLeft:
-                return nesw()
-            case .topLeft, .bottomRight:
-                return nwse()
+        for (vr, edges, turn) in rects {
+            guard let corner = hitCorner(of: vr, at: unturned(pt, turn, in: vr), edges: edges) else { continue }
+            // The direction the handle pulls, turned with the item, picks the
+            // closest of the four resize cursors.
+            let r = vr.standardized, h = handlePoint(corner, of: r)
+            let angle = atan2(h.y - r.midY, h.x - r.midX) + turn
+            var deg = (angle * 180 / .pi).truncatingRemainder(dividingBy: 180)
+            if deg < 0 { deg += 180 }
+            switch deg {
+            case ..<22.5, 157.5...: return .resizeLeftRight
+            case ..<67.5:           return nesw()
+            case ..<112.5:          return .resizeUpDown
+            default:                return nwse()
             }
         }
 
         // Also show a move cursor when hovering over any annotation body.
-        let allAnnotations: [(CGRect?)] = shapes.map { viewRect(for: $0.rect) }
-            + blurRegions.map { viewRect(for: $0.rect) }
+        for x in shapes {
+            let vr = viewRect(for: x.rect).standardized
+            if vr.contains(unturned(pt, x.rotation, in: vr)) { return .openHand }
+        }
+        for x in imageLayers {
+            let vr = viewRect(for: x.rect).standardized
+            if vr.contains(unturned(pt, x.rotation, in: vr)) { return .openHand }
+        }
+        let allAnnotations: [(CGRect?)] = blurRegions.map { viewRect(for: $0.rect) }
             + highlights.map  { viewRect(for: $0.rect) }
             + spotlights.map  { viewRect(for: $0.rect) }
-            + imageLayers.map { viewRect(for: $0.rect) }
         for vr in allAnnotations {
             if let vr, vr.standardized.contains(pt) { return .openHand }
         }
@@ -1271,10 +1429,18 @@ class AnnotationOverlay: NSView {
         return .resizeLeftRight
     }
     /// Scissors (SF Symbol, black with a white halo so it shows on any image).
-    private static let scissorsCursor: NSCursor = {
+    private static let scissorsCursor = haloCursor(symbol: "scissors", description: "Cut")
+    /// Over and while dragging a rotation handle.
+    private static let rotateCursor = haloCursor(symbol: "arrow.trianglehead.clockwise", fallback: "arrow.clockwise",
+                                                 description: "Rotate")
+
+    /// An SF Symbol as a pointer: black with a white halo, so it shows on any image.
+    private static func haloCursor(symbol name: String, fallback: String? = nil, description: String) -> NSCursor {
         let size = NSSize(width: 24, height: 24)
-        guard let symbol = NSImage(systemSymbolName: "scissors", accessibilityDescription: "Cut")?
-                .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)) else { return .crosshair }
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        guard let symbol = (NSImage(systemSymbolName: name, accessibilityDescription: description)
+                            ?? fallback.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: description) })?
+                .withSymbolConfiguration(config) else { return .crosshair }
         func tinted(_ color: NSColor) -> NSImage {
             NSImage(size: symbol.size, flipped: false) { r in
                 symbol.draw(in: r); color.set(); r.fill(using: .sourceAtop); return true
@@ -1292,7 +1458,7 @@ class AnnotationOverlay: NSView {
             return true
         }
         return NSCursor(image: image, hotSpot: NSPoint(x: 12, y: 12))
-    }()
+    }
 
     private func loadSystemCursor(_ name: String) -> NSCursor? {
         let url = URL(fileURLWithPath:
@@ -1392,19 +1558,20 @@ class AnnotationOverlay: NSView {
         arrows.sorted(by: { $0.zOrder > $1.zOrder }).first { arrowLineHit($0, at: pt) }?.id
     }
 
-    /// Returns the corner being hit for a view-space rect, or nil.
-    private func hitCorner(of viewRect: CGRect, at pt: CGPoint) -> ResizeCorner? {
+    /// Returns the corner being hit for a view-space rect, or nil. With
+    /// `edges`, the handles in the middle of the edges count too (corners win
+    /// where they're close, on a small rect).
+    private func hitCorner(of viewRect: CGRect, at pt: CGPoint, edges: Bool = false) -> ResizeCorner? {
         let r = viewRect.standardized
-        let corners: [(CGPoint, ResizeCorner)] = [
-            (CGPoint(x: r.minX, y: r.minY), .bottomLeft),
-            (CGPoint(x: r.maxX, y: r.minY), .bottomRight),
-            (CGPoint(x: r.minX, y: r.maxY), .topLeft),
-            (CGPoint(x: r.maxX, y: r.maxY), .topRight),
-        ]
-        for (corner, which) in corners {
-            if hypot(pt.x - corner.x, pt.y - corner.y) <= handleRadius { return which }
+        func near(_ h: ResizeCorner, _ radius: CGFloat) -> Bool {
+            let p = handlePoint(h, of: r)
+            return hypot(pt.x - p.x, pt.y - p.y) <= radius
         }
-        return nil
+        if let c = [ResizeCorner.bottomLeft, .bottomRight, .topLeft, .topRight].first(where: { near($0, handleRadius) }) {
+            return c
+        }
+        guard edges else { return nil }
+        return [ResizeCorner.bottom, .top, .left, .right].first { near($0, handleRadius * 0.8) }
     }
 
     private func viewRect(for normRect: CGRect) -> CGRect {
@@ -1457,6 +1624,17 @@ class AnnotationOverlay: NSView {
             dragState = .movingBalloonBody(id: b.id, origRect: b.rect)
             liveDragRect = viewRect(for: b.rect); dragAnchor = loc
             NSCursor.closedHand.set()
+            needsDisplay = true
+            return true
+        }
+
+        // Rotation handle (on a selected shape, balloon or selection).
+        if let h = hitRotationHandle(at: loc) {
+            let c = CGPoint(x: h.rect.midX, y: h.rect.midY)
+            dragState = .rotating(id: h.id, center: c, startAngle: atan2(loc.y - c.y, loc.x - c.x),
+                                  origRotation: h.rotation)
+            liveRotation = h.rotation
+            Self.rotateCursor.set()
             needsDisplay = true
             return true
         }
@@ -1535,7 +1713,8 @@ class AnnotationOverlay: NSView {
 
             case .shape(let shape):
                 let vr = viewRect(for: shape.rect)
-                if let corner = hitCorner(of: vr, at: loc) {
+                let lp = unturned(loc, shape.rotation, in: vr)
+                if let corner = hitCorner(of: vr, at: lp, edges: selectedShapeID == shape.id) {
                     clearAllSelections()
                     selectedShapeID = shape.id
                     dragState = .resizingShape(id: shape.id, corner: corner,
@@ -1544,7 +1723,7 @@ class AnnotationOverlay: NSView {
                     notifySelection(.shape)
                     return true
                 }
-                if vr.standardized.contains(loc) {
+                if vr.standardized.contains(lp) {
                     clearAllSelections()
                     selectedShapeID = shape.id
                     dragState = .movingShapeWhole(id: shape.id, origRect: shape.rect, lastLoc: loc)
@@ -1627,7 +1806,8 @@ class AnnotationOverlay: NSView {
 
             case .image(let layer):
                 let vr = viewRect(for: layer.rect)
-                if let corner = hitCorner(of: vr, at: loc) {
+                let lp = unturned(loc, layer.rotation, in: vr)
+                if let corner = hitCorner(of: vr, at: lp, edges: selectedImageLayerID == layer.id) {
                     clearAllSelections()
                     selectedImageLayerID = layer.id
                     dragState = .resizingImageLayer(id: layer.id, corner: corner,
@@ -1636,7 +1816,7 @@ class AnnotationOverlay: NSView {
                     notifySelection(.select)
                     return true
                 }
-                if vr.standardized.contains(loc) {
+                if vr.standardized.contains(lp) {
                     clearAllSelections()
                     selectedImageLayerID = layer.id
                     dragState = .movingImageLayerWhole(id: layer.id, origRect: layer.rect, lastLoc: loc)
@@ -1647,7 +1827,8 @@ class AnnotationOverlay: NSView {
 
             case .balloon(let b):
                 let vr = viewRect(for: b.rect)
-                let corner = editingBalloonID == b.id ? nil : hitCorner(of: vr, at: loc)
+                let corner = editingBalloonID == b.id ? nil
+                    : hitCorner(of: vr, at: unturned(loc, b.rotation, in: vr), edges: selectedBalloonID == b.id)
                 guard corner != nil || balloonHit(b, at: loc) else { continue }
                 if editingBalloonID != nil { finalizeEditing() }
                 clearAllSelections()
@@ -1712,11 +1893,17 @@ class AnnotationOverlay: NSView {
         for t in textAnnotations where t.id != editingID {
             consider(t.zOrder, t.id, textHitRect(t).contains(loc))
         }
-        for x in shapes      { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for x in shapes {
+            let vr = viewRect(for: x.rect).standardized
+            consider(x.zOrder, x.id, vr.contains(unturned(loc, x.rotation, in: vr)))
+        }
         for x in blurRegions { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
         for x in highlights  { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
         for x in spotlights  { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
-        for x in imageLayers { consider(x.zOrder, x.id, viewRect(for: x.rect).standardized.contains(loc)) }
+        for x in imageLayers {
+            let vr = viewRect(for: x.rect).standardized
+            consider(x.zOrder, x.id, vr.contains(unturned(loc, x.rotation, in: vr)))
+        }
         for b in stepBadges {
             let c = toView(b.center)
             consider(b.zOrder, b.id, hypot(loc.x - c.x, loc.y - c.y) <= b.diameter / 2 + 4)
@@ -1749,18 +1936,24 @@ class AnnotationOverlay: NSView {
         }
         if let t = textAnnotations.first(where: { $0.id == id }) { return textHitRect(t) }
         if let b = balloons.first(where: { $0.id == id }) {
-            return BalloonGeometry.bounds(body: viewRect(for: b.rect), tips: b.tails.map { toView($0) })
+            return BalloonGeometry.bounds(body: Rotation.bounds(of: viewRect(for: b.rect).standardized,
+                                                                rotatedBy: b.rotation),
+                                          tips: b.tails.map { toView($0) })
                 .insetBy(dx: -4, dy: -4)
         }
         if let b = stepBadges.first(where: { $0.id == id }) {
             let c = toView(b.center), r = b.diameter / 2 + 4
             return CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
         }
-        let rect = shapes.first(where: { $0.id == id })?.rect
-            ?? blurRegions.first(where: { $0.id == id })?.rect
+        if let x = shapes.first(where: { $0.id == id }) {
+            return Rotation.bounds(of: viewRect(for: x.rect).standardized, rotatedBy: x.rotation)
+        }
+        if let x = imageLayers.first(where: { $0.id == id }) {
+            return Rotation.bounds(of: viewRect(for: x.rect).standardized, rotatedBy: x.rotation)
+        }
+        let rect = blurRegions.first(where: { $0.id == id })?.rect
             ?? highlights.first(where: { $0.id == id })?.rect
             ?? spotlights.first(where: { $0.id == id })?.rect
-            ?? imageLayers.first(where: { $0.id == id })?.rect
         return rect.map { viewRect(for: $0).standardized }
     }
 
@@ -2053,14 +2246,16 @@ class AnnotationOverlay: NSView {
             dragState = .movingShapeWhole(id: id, origRect: origRect, lastLoc: loc)
 
         case .resizingShape(let id, let corner, let originalRect):
-            liveDragRect = resizedViewRect(originalRect: originalRect, corner: corner,
-                                           currentLoc: clamped, shift: shiftDown)
+            liveDragRect = Rotation.resized(viewRect(for: originalRect), rotation: rotation(of: id),
+                                            pointer: clamped) { p in
+                resizedViewRect(originalRect: originalRect, corner: corner, currentLoc: p, shift: shiftDown)
+            }
 
         case .adjustingCornerRadius(let id):
             // The radius is the diamond's distance from the right edge.
             if let s = shapes.first(where: { $0.id == id }) {
                 let vr = viewRect(for: s.rect).standardized
-                liveCornerRadius = clampedCornerRadius(vr.maxX - loc.x, for: vr)
+                liveCornerRadius = clampedCornerRadius(vr.maxX - unturned(loc, s.rotation, in: vr).x, for: vr)
             }
 
         case .newBlur(let start, _):
@@ -2187,20 +2382,29 @@ class AnnotationOverlay: NSView {
         case .movingBalloonWhole(_, let origRect), .movingBalloonBody(_, let origRect):
             liveDragRect = viewRect(for: origRect).offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
 
-        case .resizingBalloon(_, let corner, let originalRect):
-            liveDragRect = resizedViewRect(originalRect: originalRect, corner: corner,
-                                           currentLoc: clamped, shift: shiftDown)
+        case .resizingBalloon(let id, let corner, let originalRect):
+            liveDragRect = Rotation.resized(viewRect(for: originalRect), rotation: rotation(of: id),
+                                            pointer: clamped) { p in
+                resizedViewRect(originalRect: originalRect, corner: corner, currentLoc: p, shift: shiftDown)
+            }
+
+        case .rotating(let id, let centre, let startAngle, let orig):
+            _ = id
+            let now = atan2(loc.y - centre.y, loc.x - centre.x)
+            liveRotation = Rotation.snapped(orig + now - startAngle, steps: shiftDown)
 
         case .draggingBalloonTail:
             liveTailTip = clamped
 
-        case .resizingImageLayer(_, let corner, let originalRect):
-            // Aspect ratio is locked by default; hold Shift for a free resize.
-            liveDragRect = shiftDown
-                ? resizedViewRect(originalRect: originalRect, corner: corner,
-                                  currentLoc: clamped, shift: false)
-                : aspectResizedViewRect(originalRect: originalRect, corner: corner,
-                                        currentLoc: clamped)
+        case .resizingImageLayer(let id, let corner, let originalRect):
+            // Corners keep the aspect ratio (hold Shift for a free resize);
+            // edge handles stretch one way.
+            liveDragRect = Rotation.resized(viewRect(for: originalRect), rotation: rotation(of: id),
+                                            pointer: clamped) { p in
+                shiftDown || corner.isEdge
+                    ? resizedViewRect(originalRect: originalRect, corner: corner, currentLoc: p, shift: false)
+                    : aspectResizedViewRect(originalRect: originalRect, corner: corner, currentLoc: p)
+            }
 
         case .none:
             break
@@ -2221,6 +2425,8 @@ class AnnotationOverlay: NSView {
         case .bottomRight: anchor = CGPoint(x: orig.minX, y: orig.maxY); dirX =  1; dirY = -1
         case .topLeft:     anchor = CGPoint(x: orig.maxX, y: orig.minY); dirX = -1; dirY =  1
         case .topRight:    anchor = CGPoint(x: orig.minX, y: orig.minY); dirX =  1; dirY =  1
+        case .top, .bottom, .left, .right:
+            return resizedViewRect(originalRect: originalRect, corner: corner, currentLoc: currentLoc, shift: false)
         }
         let sx = max(0, (currentLoc.x - anchor.x) * dirX) / orig.width
         let sy = max(0, (currentLoc.y - anchor.y) * dirY) / orig.height
@@ -2234,7 +2440,14 @@ class AnnotationOverlay: NSView {
     /// Compute the new view-space rect while resizing a corner handle.
     private func resizedViewRect(originalRect: CGRect, corner: ResizeCorner,
                                   currentLoc: CGPoint, shift: Bool) -> CGRect {
-        let orig = viewRect(for: originalRect)
+        Self.resized(viewRect(for: originalRect), handle: corner, to: currentLoc, square: shift)
+    }
+
+    /// `orig` with the edge(s) that `corner` controls moved to `currentLoc`:
+    /// a corner moves two edges, an edge handle only its own. With `shift`, a
+    /// corner drag keeps the result square.
+    static func resized(_ orig: CGRect, handle corner: ResizeCorner, to currentLoc: CGPoint,
+                        square shift: Bool) -> CGRect {
         var minX = orig.minX, minY = orig.minY
         var maxX = orig.maxX, maxY = orig.maxY
         switch corner {
@@ -2242,8 +2455,12 @@ class AnnotationOverlay: NSView {
         case .bottomRight: maxX = currentLoc.x; minY = currentLoc.y
         case .topLeft:     minX = currentLoc.x; maxY = currentLoc.y
         case .topRight:    maxX = currentLoc.x; maxY = currentLoc.y
+        case .left:        minX = currentLoc.x
+        case .right:       maxX = currentLoc.x
+        case .bottom:      minY = currentLoc.y
+        case .top:         maxY = currentLoc.y
         }
-        if shift {
+        if shift, !corner.isEdge {
             let w = abs(maxX - minX), h = abs(maxY - minY)
             let side = min(w, h)
             switch corner {
@@ -2251,6 +2468,7 @@ class AnnotationOverlay: NSView {
             case .bottomRight: maxX = minX + side; minY = maxY - side
             case .topLeft:     minX = maxX - side; maxY = minY + side
             case .topRight:    maxX = minX + side; maxY = minY + side
+            case .top, .bottom, .left, .right: break
             }
         }
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
@@ -2525,10 +2743,22 @@ class AnnotationOverlay: NSView {
                                         actionName: "Resize Balloon")
             }
 
+        case .rotating(let id, _, _, let orig):
+            if let a = liveRotation, abs(a - orig) > 1e-6 {
+                if shapes.contains(where: { $0.id == id }) {
+                    document?.updateShape(id: id, rotation: a)
+                } else if balloons.contains(where: { $0.id == id }) {
+                    document?.updateBalloon(id: id, rotation: a, actionName: "Rotate Balloon")
+                } else if imageLayers.contains(where: { $0.id == id }) {
+                    document?.updateImageLayer(id: id, rotation: a)
+                }
+            }
+
         case .draggingBalloonTail(let id, let index):
             if let tip = liveTailTip, let b = balloons.first(where: { $0.id == id }) {
                 let body = viewRect(for: b.rect).standardized
-                let onBody = BalloonGeometry.bodyContains(tip, body: body, shapeType: b.shapeType)
+                let onBody = BalloonGeometry.bodyContains(unturned(tip, b.rotation, in: body), body: body,
+                                                          shapeType: b.shapeType)
                 var tails = b.tails
                 if let index, tails.indices.contains(index) {
                     if onBody {
@@ -2557,6 +2787,7 @@ class AnnotationOverlay: NSView {
         liveDragRect       = nil
         liveDragTextPos    = nil
         liveCornerRadius   = nil
+        liveRotation       = nil
         needsDisplay = true
         // Restore default cursor after drag ends.
         window?.invalidateCursorRects(for: self)
@@ -2573,6 +2804,7 @@ class AnnotationOverlay: NSView {
         if event.keyCode == 53 {
             dragState = .none
             liveDragArrowStart = nil; liveDragArrowEnd = nil; liveDragArrowBend = nil; liveDragRect = nil
+            liveRotation = nil
             selectedArrowID = nil; selectedTextID = nil
             selectedShapeID = nil; selectedBlurID = nil; selectedHighlightID = nil
             selectedSpotlightID = nil; selectedStepID = nil
@@ -2919,7 +3151,12 @@ class AnnotationOverlay: NSView {
         tv.defaultParagraphStyle = attrs[.paragraphStyle] as? NSParagraphStyle
         tv.typingAttributes = attrs
         tv.textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: tv.string.utf16.count))
-        sv.frame = frame
+        // A turned balloon turns its editor too, about the body's centre.
+        let c = Rotation.rotate(CGPoint(x: frame.midX, y: frame.midY), by: b.rotation,
+                                about: CGPoint(x: body.midX, y: body.midY))
+        sv.frameCenterRotation = 0
+        sv.frame = frame.offsetBy(dx: c.x - frame.midX, dy: c.y - frame.midY)
+        sv.frameCenterRotation = b.rotation * 180 / .pi
         tv.frame = CGRect(origin: .zero, size: frame.size)
         tv.textContainer?.containerSize = NSSize(width: frame.width, height: .greatestFiniteMagnitude)
     }

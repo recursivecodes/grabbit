@@ -18,6 +18,9 @@ struct Balloon {
     var borderColor: NSColor
     var fillColor: NSColor
     var opacity: CGFloat      // 0-1, applied to the whole balloon
+    /// Turn of the body about its centre, in radians (see `Rotation`). The
+    /// tail tips are where they point, unturned.
+    var rotation: CGFloat = 0
 }
 
 // MARK: - Geometry + drawing

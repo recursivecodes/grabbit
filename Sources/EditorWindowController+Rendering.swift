@@ -230,21 +230,23 @@ extension GrabbitDocument {
             items.append(Item(z: shape.zOrder) { size in
                 let scale = strokeScale(size)
                 let rect  = pixelRect(shape.rect, size)
-                let path  = NSBezierPath()
-                switch shape.shapeType {
-                case .circle:           path.appendOval(in: rect)
-                case .rectangle:        path.appendRect(rect)
-                case .roundedRectangle:
-                    let cr = max(0, min(shape.cornerRadius * scale, min(rect.width, rect.height) / 2))
-                    path.appendRoundedRect(rect, xRadius: cr, yRadius: cr)
-                }
-                if shape.fillColor.alphaComponent > 0 {
-                    shape.fillColor.setFill(); path.fill()
-                }
-                if shape.borderWeight > 0 {   // a 0-width stroke would still draw a hairline
-                    shape.borderColor.setStroke()
-                    path.lineWidth = shape.borderWeight * scale
-                    path.stroke()
+                Rotation.drawing(rotatedBy: shape.rotation, about: CGPoint(x: rect.midX, y: rect.midY)) {
+                    let path  = NSBezierPath()
+                    switch shape.shapeType {
+                    case .circle:           path.appendOval(in: rect)
+                    case .rectangle:        path.appendRect(rect)
+                    case .roundedRectangle:
+                        let cr = max(0, min(shape.cornerRadius * scale, min(rect.width, rect.height) / 2))
+                        path.appendRoundedRect(rect, xRadius: cr, yRadius: cr)
+                    }
+                    if shape.fillColor.alphaComponent > 0 {
+                        shape.fillColor.setFill(); path.fill()
+                    }
+                    if shape.borderWeight > 0 {   // a 0-width stroke would still draw a hairline
+                        shape.borderColor.setStroke()
+                        path.lineWidth = shape.borderWeight * scale
+                        path.stroke()
+                    }
                 }
             })
         }
@@ -252,18 +254,27 @@ extension GrabbitDocument {
         for layer in imageLayers {
             items.append(Item(z: layer.zOrder) { size in
                 guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-                ctx.saveGState()
-                ctx.interpolationQuality = .high
-                ctx.draw(layer.image, in: pixelRect(layer.rect, size))
-                ctx.restoreGState()
+                let rect = pixelRect(layer.rect, size)
+                Rotation.drawing(rotatedBy: layer.rotation, about: CGPoint(x: rect.midX, y: rect.midY)) {
+                    ctx.saveGState()
+                    ctx.interpolationQuality = .high
+                    ctx.draw(layer.image, in: rect)
+                    ctx.restoreGState()
+                }
             })
         }
 
         for balloon in balloons {
             items.append(Item(z: balloon.zOrder) { size in
-                let tips = balloon.tails.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
-                BalloonGeometry.draw(balloon, body: pixelRect(balloon.rect, size), tips: tips,
-                                     scale: strokeScale(size))
+                // Drawn turned, with the tips turned back into its frame so
+                // they still land where they point.
+                let body = pixelRect(balloon.rect, size), c = CGPoint(x: body.midX, y: body.midY)
+                let tips = balloon.tails.map {
+                    Rotation.rotate(CGPoint(x: $0.x * size.width, y: $0.y * size.height), by: -balloon.rotation, about: c)
+                }
+                Rotation.drawing(rotatedBy: balloon.rotation, about: c) {
+                    BalloonGeometry.draw(balloon, body: body, tips: tips, scale: strokeScale(size))
+                }
             })
         }
 
