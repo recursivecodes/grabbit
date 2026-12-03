@@ -20,7 +20,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **File menu** — Open… (⌘O), New from Clipboard (⌘N), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
 - **Annotation tools**
   - Arrows — click-drag to draw; drag the tail or tip handle to reposition either end; drag the square middle handle to bend the arrow into a curve; drag the body to move; choose the start head, line (solid, dotted, dashed, dash-dot) and end head; recent styles appear as swatches
-  - Text — click to place, double-click to edit inline; configurable font, size, color, and outline
+  - Text — click to place, double-click to edit inline; configurable font, size, color, and outline; recently used styles one click away, with pinning
   - Balloon — speech / callout balloons (rectangle, rounded or round) with centred text and any number of draggable tails; configurable font, size, colour, border, fill and opacity; recently used styles one click away, with pinning
   - Shapes — rectangle, circle, rounded rectangle (adjustable corner radius) with configurable border and fill; recently used styles one click away, with pinning
   - Blur / Pixelate — draw a rectangle to obscure any region; choose Gaussian Blur or Pixelate style; intensity slider 1–100
@@ -164,7 +164,7 @@ Select a tool from the toolbar at the top of the editor:
 | Tool | How to use |
 |------|-----------|
 | **Arrow** | Click-drag to draw. On a selected arrow, drag the handle at the tail or the tip to reposition that end (hold ⇧ to keep it horizontal / vertical), and drag the square handle in the middle to bend the line into a curve (drop it back on the straight line's middle to straighten it). Drag the body to move the whole arrow. **Style** sets the start head, the line (solid, dotted, dashed, dash-dot) and the end head; heads can be none, arrow, filled arrow, dot or bar. Arrows you draw or restyle appear under **Recent styles**: click one to apply it, pin the ones you want to keep. |
-| **Text** | Click to place a text box. Double-click an existing label to edit it inline. Drag to reposition. |
+| **Text** | Click to place a text box. Double-click an existing label to edit it inline. Drag to reposition. Text you add or restyle appears under **Recent styles** (font, size, colour and outline): click one to use it for new text and apply it to the selected text; pinning works as for shapes. |
 | **Balloon** | Press on what the balloon should point at and drag to where it should go: the tail starts where you pressed and the balloon sits at the pointer. Or click for a balloon with its tail in a free spot. Type its text; double-click a balloon to edit the text again. A selected balloon shows a blue move handle in its middle: drag it to move the balloon while its tails keep pointing where they point (dragging the balloon anywhere else moves the tails with it). It also shows a green **+** just below its bottom edge: drag it out to add a tail. Drag the corner handles to resize it, or the smaller handles in the middle of the edges to change only its width or height; drag the round handle outside the top-right corner to rotate it (the tails keep pointing where they point). Drag a tail's orange tip to aim it, or drop it back onto the balloon to remove the tail (right-click → Add Tail also works). Choose the shape (rectangle, rounded, round), font, size, colour, border, border colour, fill and opacity in the sidebar. **Recent styles** works as for shapes. |
 | **Shape** | Click-drag to draw. Drag the corner handles to resize, or the smaller handles in the middle of the edges to change only the width or height. Drag the round handle outside the top-right corner to rotate the shape (it settles on upright when close; hold ⇧ for 15° steps). Drag the body to move. On a selected rounded rectangle, drag the yellow diamond on the top edge to change the corner radius. Under **Recent styles** in the sidebar, the styles you've drawn with are one click away: click a swatch to use it for new shapes and apply it to the selected ones. Hover a swatch and click the pin on its corner to keep it; pinned styles stay at the top, and their pin turns into an × to unpin. |
 | **Blur / Pixelate** | Click-drag to draw a blur region. Choose Gaussian Blur or Pixelate in the sidebar. Use the Intensity slider to control how strongly the content is obscured. |
@@ -239,7 +239,7 @@ Sources/
   OverlayWindowController.swift — full-screen selection overlay
   AnnotationOverlay.swift       — annotation rendering and interaction (arrows, text, balloons, shapes, blur, highlight, spotlight, step, OCR)
   Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
-  StyleLibrary.swift            — recent / pinned shape, balloon, arrow and fill styles and their sidebar swatches
+  StyleLibrary.swift            — recent / pinned shape, balloon, arrow, text and fill styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)

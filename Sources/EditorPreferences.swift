@@ -43,6 +43,7 @@ enum Prefs {
     static let fillTolerance       = "grabbit.fillTolerance"   // 0–1
     static let fillGlobal          = "grabbit.fillGlobal"
     static let fillStyles          = "grabbit.fillStyles"
+    static let textStyles          = "grabbit.textStyles"
     static let fillLens            = "grabbit.fillLens"        // Z: magnifying lens instead of the pointer
     static let libraryPath       = "grabbit.libraryPath"
     static let footerHeight      = "grabbit.footerHeight"

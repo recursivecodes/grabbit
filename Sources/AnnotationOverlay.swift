@@ -223,6 +223,8 @@ class AnnotationOverlay: NSView {
     var onArrowCreated:           ((Arrow) -> Void)?
     var onArrowSelectionChanged:  ((Arrow?) -> Void)?
     var onBalloonCreated:         ((Balloon) -> Void)?
+    /// Fires when typing a text ends and it has something in it.
+    var onTextFinished:           ((TextAnnotation) -> Void)?
     var onActivateTool:           ((AnnotationTool) -> Void)?
     var onSelectionChanged:       ((AnnotationTool) -> Void)?  // fires when a hit-test selects an annotation
     var imageProvider:            (() -> NSImage?)?
@@ -3082,6 +3084,8 @@ class AnnotationOverlay: NSView {
         if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             document?.removeTextAnnotation(id: id)
             if selectedTextID == id { selectedTextID = nil }
+        } else if let ann = textAnnotations.first(where: { $0.id == id }) {
+            onTextFinished?(ann)
         }
         editingScrollView?.removeFromSuperview()
         editingScrollView = nil

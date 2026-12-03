@@ -750,6 +750,22 @@ class GrabbitDocument: NSDocument {
         onAnnotationsChanged?()
     }
 
+    /// Makes `style` the one new text gets, and gives it to the texts in `ids`.
+    func applyTextStyle(_ style: TextStyle, to ids: [UUID]) {
+        textFontName      = style.fontName
+        textFontSize      = CGFloat(style.fontSize)
+        textFontColor     = style.fontColor.nsColor
+        textOutlineColor  = style.outlineColor.nsColor
+        textOutlineWeight = CGFloat(style.outlineWeight)
+        savePrefs()
+        for id in ids where textAnnotations.contains(where: { $0.id == id }) {
+            updateTextAnnotation(id: id, fontName: textFontName, fontSize: textFontSize,
+                                 fontColor: textFontColor, outlineColor: textOutlineColor,
+                                 outlineWeight: textOutlineWeight)
+            undoManager?.setActionName("Text Style")
+        }
+    }
+
     func addShape(_ shape: Shape) {
         undoManager?.registerUndo(withTarget: self) { [id = shape.id] doc in
             doc.removeShape(id: id)

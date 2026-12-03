@@ -30,6 +30,7 @@ class TabbedEditorSidebar: NSView {
         textFontColorWell: NSColorWell,
         textOutlineColorWell: NSColorWell,
         textOutlineWeightSlider: NSSlider, textOutlineWeightLabel: NSTextField,
+        textStylesPanel: NSView,
         shapeTypePicker: NSSegmentedControl,
         shapeBorderWeightSlider: NSSlider, shapeBorderWeightLabel: NSTextField,
         shapeBorderColorWell: NSColorWell,
@@ -265,6 +266,14 @@ class TabbedEditorSidebar: NSView {
         toWtRow.isHidden = true
         propertiesStack.addArrangedSubview(toWtRow)
         textPropViews.append(toWtRow)
+
+        for v in [makeSectionBox("RECENT STYLES"), textStylesPanel] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.isHidden = true
+            propertiesStack.addArrangedSubview(v)
+            textPropViews.append(v)
+        }
+        textStylesPanel.widthAnchor.constraint(equalTo: propertiesStack.widthAnchor).isActive = true
 
         // ── Properties: shape tool section ──────────────────────────────────────
         let shapeHeader = makeSectionBox("SHAPE")

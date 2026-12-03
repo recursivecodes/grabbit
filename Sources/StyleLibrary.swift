@@ -198,6 +198,58 @@ struct ArrowStyle: Codable, Equatable {
     }
 }
 
+struct TextStyle: Codable, Equatable {
+    var fontName: String
+    var fontSize: Double
+    var fontColor: CodableColor
+    var outlineColor: CodableColor
+    var outlineWeight: Double
+
+    init(fontName: String, fontSize: CGFloat, fontColor: NSColor,
+         outlineColor: NSColor, outlineWeight: CGFloat) {
+        self.fontName      = fontName
+        self.fontSize      = Double(fontSize)
+        self.fontColor     = CodableColor(fontColor)
+        self.outlineColor  = CodableColor(outlineColor)
+        self.outlineWeight = Double(outlineWeight)
+    }
+
+    init(_ t: TextAnnotation) {
+        self.init(fontName: t.fontName, fontSize: t.fontSize, fontColor: t.fontColor,
+                  outlineColor: t.outlineColor, outlineWeight: t.outlineWeight)
+    }
+
+    static func == (a: TextStyle, b: TextStyle) -> Bool {
+        // The outline colour only matters when there's an outline.
+        a.fontName == b.fontName && sameNumber(a.fontSize, b.fontSize)
+            && sameColor(a.fontColor, b.fontColor) && sameNumber(a.outlineWeight, b.outlineWeight)
+            && (a.outlineWeight <= 0 || sameColor(a.outlineColor, b.outlineColor))
+    }
+
+    var summary: String {
+        var parts = ["\(fontName.replacingOccurrences(of: "-", with: " ")) \(Int(fontSize.rounded()))"]
+        parts.append(outlineWeight > 0 ? "outline \(Int(outlineWeight.rounded()))" : "no outline")
+        return parts.joined(separator: " · ")
+    }
+
+    func drawPreview(in r: CGRect) {
+        // "Aa" in the font and colours, at a size that fits the tile; the
+        // outline is scaled down with it (but kept visible).
+        let size: CGFloat = 17
+        let font = NSFont(name: fontName, size: size) ?? .boldSystemFont(ofSize: size)
+        let weight = outlineWeight > 0 ? max(0.6, min(2.5, CGFloat(outlineWeight) * size / CGFloat(max(fontSize, 1)))) : 0
+        let fill = makeTextAttrStr("Aa", font: font, fontColor: fontColor.nsColor,
+                                   outlineColor: outlineColor.nsColor, outlineWeight: weight, strokeOnly: false)
+        let s = fill.size()
+        let p = CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)
+        if weight > 0 {
+            makeTextAttrStr("Aa", font: font, fontColor: fontColor.nsColor,
+                            outlineColor: outlineColor.nsColor, outlineWeight: weight, strokeOnly: true).draw(at: p)
+        }
+        fill.draw(at: p)
+    }
+}
+
 struct FillStyle: Codable, Equatable {
     var color: CodableColor
     var tolerance: Double   // 0–1
@@ -326,6 +378,7 @@ enum StyleLibraries {
     static let balloons = StyleLibrary<BalloonStyle>(key: Prefs.balloonStyles)
     static let arrows   = StyleLibrary<ArrowStyle>(key: Prefs.arrowStyles)
     static let fills    = StyleLibrary<FillStyle>(key: Prefs.fillStyles)
+    static let texts    = StyleLibrary<TextStyle>(key: Prefs.textStyles)
 }
 
 // MARK: - StyleSwatchPanel

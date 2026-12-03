@@ -98,6 +98,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var fillToleranceSlider:         NSSlider!;  private var fillToleranceLabel:         NSTextField!
     private var fillGlobalToggle:            NSButton!
     private var fillStylesPanel:             StyleSwatchPanel!
+    private var textStylesPanel:             StyleSwatchPanel!
     /// Fill tool settings, app-wide (they don't belong to an image).
     private var fillColor     = loadColor(Prefs.fillColor, default: .white)
     private var fillTolerance = CGFloat(loadDouble(Prefs.fillTolerance, default: 0.1))
@@ -118,6 +119,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     /// restyle can be noted as a recently used style once it's deselected.
     private var shapeStyleAtSelect:   (id: UUID, style: ShapeStyle)?
     private var balloonStyleAtSelect: (id: UUID, style: BalloonStyle)?
+    private var textStyleAtSelect:    (id: UUID, style: TextStyle)?
     private var balloonFontPopup:            NSPopUpButton!
     private var balloonFontSizeSlider:       NSSlider!;  private var balloonFontSizeLabel:       NSTextField!
     private var balloonTextColorWell:        NSColorWell!
@@ -546,6 +548,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let balloonOpacitySliderLocal  = sld(10, 100, Double(doc.balloonOpacity * 100))
         let balloonOpacityLabelLocal   = vlbl(fmtPct(doc.balloonOpacity))
 
+        let textStylesPanelLocal    = StyleSwatchPanel()
+        textStylesPanelLocal.emptyText = "Text you add appears here."
         let shapeStylesPanelLocal   = StyleSwatchPanel()
         shapeStylesPanelLocal.emptyText = "Shapes you draw appear here."
         let balloonStylesPanelLocal = StyleSwatchPanel()
@@ -559,6 +563,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             textFontColorWell: tfColorWell,
             textOutlineColorWell: toColorWell,
             textOutlineWeightSlider: toWtSlider, textOutlineWeightLabel: toWtLabel,
+            textStylesPanel: textStylesPanelLocal,
             shapeTypePicker: shapeTypePickerLocal,
             shapeBorderWeightSlider: shapeBorderSlider, shapeBorderWeightLabel: shapeBorderLabel,
             shapeBorderColorWell: shapeBorderWell,
@@ -640,6 +645,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         fillToleranceSlider = fillToleranceSliderLocal; fillToleranceLabel = fillToleranceLabelLocal
         fillGlobalToggle = fillGlobalToggleLocal
         fillStylesPanel = fillStylesPanelLocal
+        textStylesPanel = textStylesPanelLocal
         loupe = loupeView
         spotlightToolButton = spotlightBtn; stepToolButton = stepBtn
         zoomScroll = zs;  zoomLabel = zl
@@ -914,6 +920,13 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             if lib.entries.indices.contains(i) { self?.applyFillStyle(lib.entries[i].style) }
         }
         fillStylesPanel.onTogglePin = { StyleLibraries.fills.togglePin(at: $0) }
+        annotationOverlay.onTextFinished = { StyleLibraries.texts.record(TextStyle($0)) }
+        StyleLibraries.texts.onChange = { [weak self] in self?.reloadStylePanels() }
+        textStylesPanel.onApply = { [weak self] i in
+            let lib = StyleLibraries.texts
+            if lib.entries.indices.contains(i) { self?.applyTextStyle(lib.entries[i].style) }
+        }
+        textStylesPanel.onTogglePin = { StyleLibraries.texts.togglePin(at: $0) }
         annotationOverlay.onShapeCreated   = { StyleLibraries.shapes.record(ShapeStyle($0)) }
         annotationOverlay.onBalloonCreated = { StyleLibraries.balloons.record(BalloonStyle($0)) }
         StyleLibraries.shapes.onChange   = { [weak self] in self?.reloadStylePanels() }
@@ -948,6 +961,17 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
         annotationOverlay.onTextSelectionChanged = { [weak self] ann in
             guard let self else { return }
+            // A text whose style was changed while selected joins the recent
+            // styles when it's deselected.
+            if let prev = self.textStyleAtSelect, prev.id != ann?.id,
+               let now = self.grabbitDocument.textAnnotations.first(where: { $0.id == prev.id }),
+               !now.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               TextStyle(now) != prev.style {
+                StyleLibraries.texts.record(TextStyle(now))
+            }
+            if self.textStyleAtSelect?.id != ann?.id {
+                self.textStyleAtSelect = ann.map { ($0.id, TextStyle($0)) }
+            }
             if let ann = ann {
                 self.grabbitDocument.textFontName      = ann.fontName
                 self.grabbitDocument.textFontSize      = ann.fontSize
@@ -2028,6 +2052,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     // MARK: - Recent styles
 
     private func reloadStylePanels() {
+        textStylesPanel.items = StyleLibraries.texts.entries.map { e in
+            .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
+        }
         fillStylesPanel.items = StyleLibraries.fills.entries.map { e in
             .init(pinned: e.pinned, tooltip: e.style.summary, draw: { e.style.drawPreview(in: $0) })
         }
@@ -2111,6 +2138,26 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     }
 
     /// Makes `s` the style for new shapes and applies it to the selected shapes.
+    private func applyTextStyle(_ s: TextStyle) {
+        let d = grabbitDocument
+        let ids = annotationOverlay.selectedAnnotationIDs
+        d.applyTextStyle(s, to: d.textAnnotations.filter { ids.contains($0.id) }.map(\.id))
+        // Selected texts now have this style: don't record it again on deselect.
+        if let sel = textStyleAtSelect, ids.contains(sel.id) { textStyleAtSelect = (sel.id, s) }
+        annotationOverlay.currentFontName      = d.textFontName
+        annotationOverlay.currentFontSize      = d.textFontSize
+        annotationOverlay.currentFontColor     = d.textFontColor
+        annotationOverlay.currentOutlineColor  = d.textOutlineColor
+        annotationOverlay.currentOutlineWeight = d.textOutlineWeight
+        if let idx = Self.balloonFontNames.firstIndex(of: d.textFontName) { textFontPopup.selectItem(at: idx) }
+        textFontSizeSlider.doubleValue     = Double(d.textFontSize)
+        textFontSizeLabel.stringValue      = fmt(d.textFontSize)
+        textFontColorWell.color            = d.textFontColor
+        textOutlineColorWell.color         = d.textOutlineColor
+        textOutlineWeightSlider.doubleValue = Double(d.textOutlineWeight)
+        textOutlineWeightLabel.stringValue = fmt(d.textOutlineWeight)
+    }
+
     private func applyShapeStyle(_ s: ShapeStyle) {
         let d = grabbitDocument
         d.shapeType         = s.shapeType.shapeType
