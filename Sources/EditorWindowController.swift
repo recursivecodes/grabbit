@@ -1238,12 +1238,20 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         // document they came from; pasted into another one they'd be stretched
         // to its proportions. There, paste the picture at its pixel size instead.
         let here = ObjectIdentifier(grabbitDocument)
+        // With the pointer over the picture, the paste is centred on it;
+        // otherwise (from the Edit menu, say) it goes where it always did.
+        let pointer = pastePoint()
 
         // Our own copy of annotations: recreate them as the same kinds of object.
         if let copy = lastItemsCopy, copy.changeCount == pb.changeCount, copy.source == here {
-            let step = CGFloat(copy.pastes + 1)
-            let offset = CGVector(dx: step * 12 / max(1, annotationOverlay.imageDisplayRect.width),
+            let offset: CGVector
+            if let pointer, let bounds = copy.items.bounds {
+                offset = PastePlacement.offset(moving: bounds, to: pointer)
+            } else {
+                let step = CGFloat(copy.pastes + 1)
+                offset = CGVector(dx: step * 12 / max(1, annotationOverlay.imageDisplayRect.width),
                                   dy: -step * 12 / max(1, annotationOverlay.imageDisplayRect.height))
+            }
             let ids = grabbitDocument.paste(copy.items, offset: offset)
             lastItemsCopy?.pastes += 1
             if annotationOverlay.activeTool != .select { activateSelectMode() }
@@ -1257,7 +1265,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             // Our own copy, same document: paste near where it came from, nudged so it's visible.
             let nudge = CGSize(width: 12 / max(1, annotationOverlay.imageDisplayRect.width),
                                height: 12 / max(1, annotationOverlay.imageDisplayRect.height))
-            addImageLayer(last.image, rect: PastePlacement.nearOriginal(last.rect, nudge: nudge))
+            addImageLayer(last.image, rect: pointer.map { PastePlacement.around($0, size: last.rect.size) }
+                          ?? PastePlacement.nearOriginal(last.rect, nudge: nudge))
             return
         }
         // Our region copy from another document (pixel-exact, no PNG round-trip),
@@ -1265,8 +1274,20 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         guard let image = last?.image
                 ?? NSImage(pasteboard: pb)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { NSSound.beep(); return }
-        addImageLayer(image, rect: PastePlacement.centred(
-            pixelSize: CGSize(width: image.width, height: image.height), in: baseSize))
+        let centred = PastePlacement.centred(pixelSize: CGSize(width: image.width, height: image.height),
+                                             in: baseSize)
+        addImageLayer(image, rect: pointer.map { PastePlacement.around($0, size: centred.size) } ?? centred)
+    }
+
+    /// Where the pointer is on the picture (normalized), when it's over the
+    /// visible part of it; nil when it's elsewhere (the menu bar, the sidebar).
+    private func pastePoint() -> CGPoint? {
+        guard let win = window, win.isKeyWindow else { return nil }
+        let inWindow = win.mouseLocationOutsideOfEventStream
+        guard zoomScroll.bounds.contains(zoomScroll.convert(inWindow, from: nil)) else { return nil }
+        let p = annotationOverlay.convert(inWindow, from: nil)
+        guard annotationOverlay.imageDisplayRect.contains(p) else { return nil }
+        return annotationOverlay.toNorm(p)
     }
 
     /// Edit › Copy to New Layer (⌘J): duplicates the selected region in place as

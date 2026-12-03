@@ -66,6 +66,46 @@ struct SelectionAndPasteTests {
         #expect(r.maxX <= 1 && r.minY >= 0)
     }
 
+    // MARK: Pasting at the pointer
+
+    private func close(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) < 1e-9 && abs(a.minY - b.minY) < 1e-9
+            && abs(a.width - b.width) < 1e-9 && abs(a.height - b.height) < 1e-9
+    }
+
+    @Test func aPasteIsCentredOnThePointer() {
+        let r = PastePlacement.around(CGPoint(x: 0.5, y: 0.4), size: CGSize(width: 0.2, height: 0.1))
+        #expect(close(r, CGRect(x: 0.4, y: 0.35, width: 0.2, height: 0.1)))
+    }
+
+    @Test func aPasteNearAnEdgeMovesInJustEnoughToFit() {
+        // Centred on the pointer it would hang 0.05 off the right and bottom.
+        let r = PastePlacement.around(CGPoint(x: 0.95, y: 0.05), size: CGSize(width: 0.2, height: 0.2))
+        #expect(close(r, CGRect(x: 0.8, y: 0, width: 0.2, height: 0.2)))
+    }
+
+    @Test func aPasteBiggerThanThePictureStaysCentredOnThePointer() {
+        let r = PastePlacement.around(CGPoint(x: 0.5, y: 0.5), size: CGSize(width: 1.5, height: 0.2))
+        #expect(close(r, CGRect(x: -0.25, y: 0.4, width: 1.5, height: 0.2)))
+    }
+
+    @Test func pastedItemsAreCentredOnThePointerAsAGroup() {
+        let doc = makeDocument()
+        action(doc) {
+            doc.addArrow(arrow(from: CGPoint(x: 0.1, y: 0.1), to: CGPoint(x: 0.3, y: 0.2)))
+            doc.addShape(Shape(rect: CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.1), shapeType: .rectangle,
+                               borderWeight: 2, borderColor: .red, fillColor: .clear))
+        }
+        let clip = doc.clipboard(for: Set(doc.arrows.map(\.id) + doc.shapes.map(\.id)))
+        // Together they span 0.1…0.4 across and 0.1…0.3 up: centre (0.25, 0.2).
+        #expect(close(clip.bounds!, CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.2)))
+
+        let offset = PastePlacement.offset(moving: clip.bounds!, to: CGPoint(x: 0.6, y: 0.5))
+        action(doc) { doc.paste(clip, offset: offset) }
+        #expect(abs(doc.arrows[1].start.x - 0.45) < 1e-9 && abs(doc.arrows[1].start.y - 0.4) < 1e-9)
+        #expect(close(doc.shapes[1].rect, CGRect(x: 0.55, y: 0.5, width: 0.2, height: 0.1)))
+    }
+
     // MARK: Pasting annotations
 
     @Test func pastedAnnotationsAreNewCopiesOnTop() {

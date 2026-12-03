@@ -21,6 +21,25 @@ struct AnnotationClipboard {
         arrows.count + texts.count + shapes.count + blurs.count + highlights.count
             + spotlights.count + steps.count + layers.count + balloons.count
     }
+
+    /// The box around everything copied (normalized): what a paste at the
+    /// pointer centres on it. Points count for arrows, text and steps; rects
+    /// for the rest, unturned (a turn is about the centre, so the middle holds).
+    var bounds: CGRect? {
+        var pts: [CGPoint] = []
+        func add(_ r: CGRect) { pts += [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY)] }
+        arrows.forEach   { pts += [$0.start, $0.end] + ($0.bend.map { [$0] } ?? []) }
+        texts.forEach    { pts.append($0.position) }
+        steps.forEach    { pts.append($0.center) }
+        shapes.forEach   { add($0.rect.standardized) }
+        blurs.forEach    { add($0.rect.standardized) }
+        highlights.forEach { add($0.rect.standardized) }
+        spotlights.forEach { add($0.rect.standardized) }
+        layers.forEach   { add($0.rect.standardized) }
+        balloons.forEach { add($0.rect.standardized); pts += $0.tails }
+        guard let first = pts.first else { return nil }
+        return pts.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+    }
 }
 
 // MARK: - GrabbitDocument

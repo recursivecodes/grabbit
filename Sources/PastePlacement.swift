@@ -12,6 +12,24 @@ enum PastePlacement {
                width: copied.width, height: copied.height)
     }
 
+    /// A rect of `size` centred on `point` (normalized: where the pointer is),
+    /// moved just enough to stay inside the image when it fits.
+    static func around(_ point: CGPoint, size: CGSize) -> CGRect {
+        func place(_ centre: CGFloat, _ length: CGFloat) -> CGFloat {
+            let start = centre - length / 2
+            return length <= 1 ? min(max(start, 0), 1 - length) : start
+        }
+        return CGRect(x: place(point.x, size.width), y: place(point.y, size.height),
+                      width: size.width, height: size.height)
+    }
+
+    /// How far to move copied items whose box is `bounds` so they're centred
+    /// on `point` (and inside the image when they fit), as for `around`.
+    static func offset(moving bounds: CGRect, to point: CGPoint) -> CGVector {
+        let target = around(point, size: bounds.size)
+        return CGVector(dx: target.minX - bounds.minX, dy: target.minY - bounds.minY)
+    }
+
     /// An image of `pixelSize` at one image pixel per base-image pixel, scaled
     /// down (keeping its shape) to fit within 90% of the base image, centred.
     static func centred(pixelSize: CGSize, in baseSize: CGSize) -> CGRect {
