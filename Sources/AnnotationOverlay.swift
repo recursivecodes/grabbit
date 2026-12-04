@@ -1386,26 +1386,28 @@ class AnnotationOverlay: NSView {
             }
         }
 
-        // Also show a move cursor when hovering over any annotation body.
-        for x in shapes {
+        // Also show a move cursor over an annotation body a press would pick
+        // up (with a drawing tool, most are drawn over instead).
+        for x in shapes where grabsOnPress(x.id) {
             let vr = viewRect(for: x.rect).standardized
             if vr.contains(unturned(pt, x.rotation, in: vr)) { return .openHand }
         }
-        for x in imageLayers {
+        for x in imageLayers where grabsOnPress(x.id) {
             let vr = viewRect(for: x.rect).standardized
             if vr.contains(unturned(pt, x.rotation, in: vr)) { return .openHand }
         }
-        let allAnnotations: [(CGRect?)] = blurRegions.map { viewRect(for: $0.rect) }
-            + highlights.map  { viewRect(for: $0.rect) }
-            + spotlights.map  { viewRect(for: $0.rect) }
-        for vr in allAnnotations {
-            if let vr, vr.standardized.contains(pt) { return .openHand }
+        let allAnnotations: [(UUID, CGRect)] = blurRegions.map { ($0.id, viewRect(for: $0.rect)) }
+            + highlights.map  { ($0.id, viewRect(for: $0.rect)) }
+            + spotlights.map  { ($0.id, viewRect(for: $0.rect)) }
+        for (id, vr) in allAnnotations where grabsOnPress(id) {
+            if vr.standardized.contains(pt) { return .openHand }
         }
-        for b in balloons where b.id != editingBalloonID && balloonHit(b, at: pt) {
+        for b in balloons where b.id != editingBalloonID && grabsOnPress(b.id) && balloonHit(b, at: pt) {
             return .openHand
         }
         // Text can be dragged too (except the box currently being edited).
-        for t in textAnnotations where t.id != editingID && textHitRect(t).contains(pt) {
+        for t in textAnnotations where t.id != editingID && grabsOnPress(t.id, isText: true)
+            && textHitRect(t).contains(pt) {
             return .openHand
         }
         return nil
@@ -1582,6 +1584,26 @@ class AnnotationOverlay: NSView {
 
     // MARK: - Universal hit-test
 
+    /// Whether pressing on an annotation's body picks it up. The Selection
+    /// tool (or no tool) picks up anything. A drawing tool draws over
+    /// annotations, so you can point a balloon or arrow at them, put a step on
+    /// them and so on; only the selected one can still be moved (to adjust
+    /// what you just drew), and the Text tool still picks up text to edit it.
+    /// The selected item's handles always work.
+    static func grabsOnPress(tool: AnnotationTool, isText: Bool, isSelected: Bool) -> Bool {
+        switch tool {
+        case .select, .none: return true
+        case .text:          return isText || isSelected
+        default:             return isSelected
+        }
+    }
+
+    private func grabsOnPress(_ id: UUID, isText: Bool = false) -> Bool {
+        Self.grabsOnPress(tool: activeTool, isText: isText,
+                          isSelected: selectedAnnotationIDs.contains(id)
+                              || id == editingID || id == editingBalloonID)
+    }
+
     /// Checks all annotation types for a hit at `loc`. If found, selects the
     /// annotation, sets up the appropriate drag state, and returns true.
     /// Returns false if nothing was hit (caller should proceed with tool logic).
@@ -1655,6 +1677,19 @@ class AnnotationOverlay: NSView {
             case arrow(Arrow), text(TextAnnotation), shape(Shape)
             case blur(BlurRegion), highlight(Highlight), spotlight(Spotlight), step(StepBadge)
             case image(ImageLayer), balloon(Balloon)
+            var id: UUID {
+                switch self {
+                case .arrow(let a):     return a.id
+                case .text(let t):      return t.id
+                case .shape(let s):     return s.id
+                case .blur(let b):      return b.id
+                case .highlight(let h): return h.id
+                case .spotlight(let s): return s.id
+                case .step(let s):      return s.id
+                case .image(let l):     return l.id
+                case .balloon(let b):   return b.id
+                }
+            }
             var zOrder: Int {
                 switch self {
                 case .arrow(let a):     return a.zOrder
@@ -1682,6 +1717,9 @@ class AnnotationOverlay: NSView {
         all.sort { $0.zOrder > $1.zOrder }
 
         for item in all {
+            var isText = false
+            if case .text = item { isText = true }
+            guard grabsOnPress(item.id, isText: isText) else { continue }
             switch item {
             case .arrow(let arrow):
                 if arrowLineHit(arrow, at: loc) {

@@ -151,4 +151,23 @@ struct SelectionAndPasteTests {
         #expect(pixel(base, x: 150, y: 80) == Quadrants.bottomRight, "the rest is untouched")
         #expect(doc.takeSaveSnapshot()?.newBaseImage != nil, "the cut base gets saved")
     }
+
+    // MARK: Pressing on an annotation
+
+    @Test(arguments: [
+        // tool, on text, selected, picks it up
+        (AnnotationTool.select,  false, false, true),    // the Selection tool picks up anything
+        (AnnotationTool.none,    false, false, true),
+        (AnnotationTool.balloon, false, false, false),   // drawing tools draw over others…
+        (AnnotationTool.arrow,   false, false, false),
+        (AnnotationTool.shape,   false, false, false),
+        (AnnotationTool.step,    false, false, false),
+        (AnnotationTool.balloon, false, true,  true),    // …but the selected one can still be moved
+        (AnnotationTool.arrow,   true,  false, false),
+        (AnnotationTool.text,    true,  false, true),    // the Text tool picks up text to edit it
+        (AnnotationTool.text,    false, false, false),   // and writes over anything else
+    ])
+    func drawingToolsDrawOverAnnotations(tool: AnnotationTool, isText: Bool, isSelected: Bool, grabs: Bool) {
+        #expect(AnnotationOverlay.grabsOnPress(tool: tool, isText: isText, isSelected: isSelected) == grabs)
+    }
 }

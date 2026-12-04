@@ -159,7 +159,7 @@ You can also open the editor without capturing: click the menu bar icon and choo
 
 ### Annotating
 
-Select a tool from the toolbar at the top of the editor:
+Select a tool from the toolbar at the top of the editor. A drawing tool draws over whatever is already there, so you can point a balloon or arrow at a shape, put a step on a layer and so on. Only the selected item can still be moved or resized with it, and the Text tool still picks up text to edit it. To pick up anything else, use the Selection tool (or ⌘-click it).
 
 | Tool | How to use |
 |------|-----------|
