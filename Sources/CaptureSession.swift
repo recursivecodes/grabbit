@@ -12,16 +12,23 @@ class CaptureSession {
     // Mode for the current capture.
     private enum Mode { case editor, quickClipboard }
     private static var mode: Mode = .editor
+    /// Whether the region overlay opens for a scrolling capture (S switches it).
+    private static var scrolling = false
 
     static func start() {
         beginCapture(mode: .editor)
+    }
+
+    /// A capture of an area that scrolls: pick the area, then scroll it.
+    static func startScrolling() {
+        beginCapture(mode: .editor, scrolling: true)
     }
 
     static func startQuick() {
         beginCapture(mode: .quickClipboard)
     }
 
-    private static func beginCapture(mode: Mode) {
+    private static func beginCapture(mode: Mode, scrolling: Bool = false) {
         guard !isCapturing else {
             NSLog("Grabbit: capture already in progress, ignoring hotkey")
             return
@@ -44,6 +51,7 @@ class CaptureSession {
 
         isCapturing = true
         Self.mode = mode
+        Self.scrolling = scrolling
 
         if #available(macOS 14.0, *) {
             captureWithSCK(screen: screen)
@@ -56,6 +64,12 @@ class CaptureSession {
     // whether by a successful selection, a cancel, or an error.
     static func captureDidEnd() {
         isCapturing = false
+    }
+
+    // Called by OverlayWindowController when the area for a scrolling capture
+    // has been picked. The capture stays in progress until it's done or cancelled.
+    @MainActor static func beginScrolling(rect: NSRect, screen: NSScreen) {
+        ScrollingCapture.start(rect: rect, screen: screen)
     }
 
     // Called by OverlayWindowController with the cropped image once the user
@@ -144,7 +158,7 @@ class CaptureSession {
                 let screenshot = NSImage(cgImage: cgImage, size: pixelSize)
 
                 await MainActor.run {
-                    OverlayWindowController.show(screenshot: screenshot, screen: screen)
+                    OverlayWindowController.show(screenshot: screenshot, screen: screen, scrolling: scrolling)
                 }
             } catch {
                 NSLog("Grabbit: SCK capture failed: \(error)")
@@ -170,6 +184,6 @@ class CaptureSession {
             return
         }
         try? FileManager.default.removeItem(at: tmp)
-        OverlayWindowController.show(screenshot: img, screen: screen)
+        OverlayWindowController.show(screenshot: img, screen: screen, scrolling: scrolling)
     }
 }

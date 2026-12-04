@@ -51,6 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o")
         fileMenu.addItem(withTitle: "New from Clipboard", action: #selector(newFromClipboard), keyEquivalent: "n")
+        fileMenu.addItem(withTitle: "Scrolling Capture", action: #selector(startScrollingCapture), keyEquivalent: "")
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Image", action: Selector(("closeImage:")), keyEquivalent: "w")
         fileMenu.addItem(.separator())
@@ -154,6 +155,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         quickCaptureMenuItem = NSMenuItem(title: "", action: #selector(startQuickCapture), keyEquivalent: "")
         menu.addItem(quickCaptureMenuItem)
 
+        let scrollingItem = NSMenuItem(title: "Scrolling Capture", action: #selector(startScrollingCapture),
+                                       keyEquivalent: "")
+        scrollingItem.toolTip = "Or press S while selecting an area"
+        menu.addItem(scrollingItem)
+
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open Editor", action: #selector(openEditor), keyEquivalent: "")
         menu.addItem(.separator())
@@ -253,6 +259,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
 
     @objc func startCapture()      { CaptureSession.start() }
     @objc func startQuickCapture() { CaptureSession.startQuick() }
+    @objc func startScrollingCapture() { CaptureSession.startScrolling() }
 
     @objc private func closeCurrentWindow() {
         // Library images save themselves, so closing needs no prompt

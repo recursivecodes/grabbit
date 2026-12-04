@@ -20,13 +20,14 @@ class OverlayWindowController: NSWindowController {
     // Strong reference keeps the controller alive until capture is done.
     private static var current: OverlayWindowController?
 
-    static func show(screenshot: NSImage, screen: NSScreen) {
+    static func show(screenshot: NSImage, screen: NSScreen, scrolling: Bool = false) {
         // Defensive: if a stale overlay somehow survived, tear it down first.
         if let existing = current {
             NSLog("Grabbit: tearing down stale overlay before showing new one")
             existing.forceClose()
         }
         let controller = OverlayWindowController(screenshot: screenshot, screen: screen)
+        controller.overlayView.scrolling = scrolling
         current = controller
         controller.showWindow(nil)
     }
@@ -86,6 +87,15 @@ class OverlayWindowController: NSWindowController {
 
     private func finishCapture(viewRect: NSRect, windowID: CGWindowID?,
                                screenshot: NSImage, screen: NSScreen) {
+        // ── Scrolling capture: the area is picked; frames are taken live from
+        //    here on, so the frozen screenshot isn't used. ──────────────────────
+        if overlayView.scrolling {
+            NSCursor.arrow.set()
+            forceClose()   // the capture carries on (no captureDidEnd yet)
+            CaptureSession.beginScrolling(rect: viewRect, screen: screen)
+            return
+        }
+
         // ── Window-snap path: re-capture the specific window directly from the
         //    compositor, bypassing any windows drawn on top of it. ───────────────
         if let wid = windowID {
@@ -205,6 +215,9 @@ private class OverlayView: NSView {
     // its CGWindowID, or nil when no window is under the cursor.
     private var highlightedWindowRect: NSRect? = nil
     private var highlightedWindowID:   CGWindowID? = nil
+
+    /// Picking the area for a scrolling capture (S switches).
+    var scrolling = false { didSet { needsDisplay = true } }
 
     // onSelection carries the view rect and an optional window ID.
     // windowID is non-nil only for window-snap clicks (not freehand drags).
@@ -367,6 +380,24 @@ private class OverlayView: NSView {
         } else if let winRect = highlightedWindowRect {
             drawWindowHighlight(winRect)
         }
+        drawModeHint()
+    }
+
+    /// A small pill at the top: how to switch to (or from) a scrolling capture.
+    private func drawModeHint() {
+        let text = scrolling
+            ? "Scrolling capture: select the area that scrolls  ·  S for a normal capture"
+            : "S for a scrolling capture"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: scrolling ? 13 : 11, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(scrolling ? 1 : 0.8)
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let pill = NSRect(x: bounds.midX - size.width / 2 - 12, y: 36,
+                          width: size.width + 24, height: size.height + 10)
+        (scrolling ? NSColor.controlAccentColor : NSColor.black).withAlphaComponent(scrolling ? 0.9 : 0.55).setFill()
+        NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+        (text as NSString).draw(at: NSPoint(x: pill.minX + 12, y: pill.minY + 5), withAttributes: attrs)
     }
 
     private func drawFreehandSelection() {
@@ -475,6 +506,8 @@ private class OverlayView: NSView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Escape
             cancel()
+        } else if event.charactersIgnoringModifiers?.lowercased() == "s", !event.isARepeat {
+            scrolling.toggle()
         }
     }
 }

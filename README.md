@@ -15,6 +15,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 ## Features
 
 - **Global hotkey capture** — press the shortcut (default ⌥⇧P) from any app to start a region screenshot
+- **Scrolling Capture** — capture a long page or list by scrolling through it; Grabbit joins the pieces into one tall image
 - **Quick Capture** — a second hotkey (default ⌥P) captures a region and copies it straight to the clipboard without opening the editor; sends a system notification on copy
 - **Region selection** — drag to select any area of the screen on a full-screen overlay
 - **File menu** — Open… (⌘O), New from Clipboard (⌘N), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
@@ -153,6 +154,17 @@ The version comes from the commit subjects since the last release tag on this br
 
 Press **Escape** at any point during selection to cancel.
 
+#### Scrolling capture
+
+For something longer than the screen (a web page, a chat, a long list):
+
+1. Choose **Scrolling Capture** from the menu bar icon (or File menu), or press **S** while selecting an area in a normal capture. A blue banner at the top says you're in scrolling mode; **S** switches back.
+2. Drag over the part that scrolls (or click a window).
+3. The area is outlined and a small panel appears below it. Scroll down through the area at a steady pace with the mouse or trackpad.
+4. Click **Done**. The editor opens with one tall image (with Quick Capture, it goes to the clipboard).
+
+Toolbars and banners that stay put while the rest scrolls appear once, at the top and bottom. If you scroll back up, or too fast, the panel says so: scroll back to where you were and carry on. Things that move by themselves (videos, animations) can stop the pieces from lining up. The image can be up to 30,000 pixels tall.
+
 For a faster workflow, press the **Quick Capture** hotkey (default **⌥P**) to capture a region and copy it directly to the clipboard — the editor never opens.
 
 You can also open the editor without capturing: click the menu bar icon and choose **Open Editor**, then use **File → Open…** or **File → New from Clipboard** to load an image.
@@ -237,6 +249,8 @@ Sources/
   SettingsWindowController.swift — settings dialog with hotkey recorder
   CaptureSession.swift          — screen capture via CGDisplayCreateImage
   OverlayWindowController.swift — full-screen selection overlay
+  ScrollingCapture.swift        — scrolling capture: outline, panel and the frame loop
+  ScrollStitcher.swift          — joins scrolling-capture frames into one image
   AnnotationOverlay.swift       — annotation rendering and interaction (arrows, text, balloons, shapes, blur, highlight, spotlight, step, OCR)
   Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
   StyleLibrary.swift            — recent / pinned shape, balloon, arrow, text and fill styles and their sidebar swatches
